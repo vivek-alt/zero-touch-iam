@@ -7,7 +7,8 @@ automatically from events (HR hire/fire, role change, SSO login) — no manual a
 Shipped as a downloadable OCI image that runs with one command and **auto-initializes a working
 baseline on first boot** (bootstrap admin, default policies, working SSO).
 
-> **Status:** Phase 0 — bootable image with auto-seed, form/basic login, health checks.
+> **Status:** Phase 1a — directory (users, roles, groups) with RBAC and a tamper-evident
+> audit trail. Lifecycle engine (SCIM, JIT, JML) is next.
 > Full feature catalog and roadmap in [`PLAN.md`](PLAN.md).
 
 ## Quick start
@@ -31,12 +32,46 @@ docker compose up -d
 
 ## Endpoints
 
-| Path | Description |
-|---|---|
-| `GET /actuator/health` | Liveness + readiness (no auth) |
-| `GET /actuator/metrics` | Micrometer metrics (auth required) |
-| `GET /login` | Form login |
-| `GET /api/me` | Current authenticated user (basic or form) |
+| Path | Auth | Description |
+|---|---|---|
+| `GET /actuator/health` | none | Liveness + readiness |
+| `GET /actuator/metrics` | any user | Micrometer metrics |
+| `GET /login` | none | Form login |
+| `GET /api/me` | any user | Current user + granted authorities |
+| `GET /api/admin/users` | `ADMIN` | List users (`page`, `size`, `q`) |
+| `GET /api/admin/users/{id}` | `ADMIN` | Get user |
+| `POST /api/admin/users` | `ADMIN` | Create user (default role `USER`) |
+| `PATCH /api/admin/users/{id}` | `ADMIN` | Update profile, password, or `enabled` (soft deprovision) |
+| `PUT /api/admin/users/{id}/roles` | `ADMIN` | Replace role assignments |
+| `DELETE /api/admin/users/{id}` | `ADMIN` | Hard delete |
+| `GET /api/admin/roles` | `ADMIN` | List roles |
+| `POST /api/admin/roles` | `ADMIN` | Create role |
+| `GET /api/admin/groups` | `ADMIN` | List groups with members |
+| `POST /api/admin/groups` | `ADMIN` | Create group |
+| `PUT /api/admin/groups/{groupId}/members/{userId}` | `ADMIN` | Add member |
+| `DELETE /api/admin/groups/{groupId}/members/{userId}` | `ADMIN` | Remove member |
+| `GET /api/audit` | `ADMIN` | Audit events, newest first (`page`, `size`, `action`) |
+| `GET /api/audit/verify` | `ADMIN` | Recompute the hash chain and report the first broken sequence |
+
+Authenticate with HTTP Basic (`curl -u admin:admin123 …`) or the form login. Unauthenticated API
+calls return `401`; insufficient roles return `403`; errors use RFC 9457 `application/problem+json`.
+CSRF protection applies to browser flows but is skipped under `/api/**`, since API clients
+authenticate per request rather than with session cookies.
+
+## Authorization model
+
+Roles are directory records; each role becomes a `ROLE_<NAME>` authority at login. `ADMIN` gates
+the admin and audit APIs; `USER` is the birthright role assigned when none is specified. Roles are
+managed through `/api/admin/roles` and assigned per user, so the model stays data-driven rather than
+hard-coded in the security configuration.
+
+## Audit trail
+
+Every directory mutation writes an append-only record in the same transaction: actor, action,
+target, outcome, details. Each record stores the previous record's hash and its own SHA-256 hash,
+so editing, inserting, or deleting history is detectable. `GET /api/audit/verify` recomputes the
+chain from the stored columns (bypassing the JPA cache) and reports the first broken sequence.
+The `audit_events` table is only ever appended to — the repository exposes no update or delete.
 
 ## Configuration
 
@@ -62,7 +97,8 @@ Prerequisites: JDK 21.
 ./gradlew bootRun      # run locally (demo profile, embedded H2)
 ```
 
-Package layout: `com.vivek.ztiam` — `user`, `security`, `config`, `web` packages.
+Package layout: `com.vivek.ztiam` — `user`, `role`, `group`, `directory`, `audit`, `security`,
+`config`, `web` packages. Integration tests (`src/test`) exercise the API against H2 in-memory.
 
 ## License
 
