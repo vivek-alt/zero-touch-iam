@@ -6,8 +6,9 @@ import java.util.List;
 import java.util.UUID;
 
 /** Public representation of a directory user. */
-public record UserView(UUID id, String username, String email, String displayName, boolean enabled,
-                       List<RoleView> roles, Instant createdAt, Instant updatedAt) {
+public record UserView(UUID id, String username, String email, String displayName, String employeeNumber,
+                       String department, boolean enabled, List<RoleView> roles, Instant createdAt,
+                       Instant updatedAt) {
 
     public record RoleView(UUID id, String name, String description, boolean system) {
 

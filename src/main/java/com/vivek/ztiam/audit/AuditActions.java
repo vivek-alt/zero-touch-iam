@@ -22,6 +22,10 @@ public final class AuditActions {
 
     public static final String BOOTSTRAP_SEED = "BOOTSTRAP_SEED";
 
+    public static final String HR_HIRE = "HR_HIRE";
+    public static final String HR_MOVE = "HR_MOVE";
+    public static final String HR_TERMINATION = "HR_TERMINATION";
+
     private AuditActions() {
     }
 }

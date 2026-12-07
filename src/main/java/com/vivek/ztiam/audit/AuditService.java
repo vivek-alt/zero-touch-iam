@@ -30,6 +30,16 @@ public class AuditService {
     @Transactional
     public AuditEventView append(String action, String targetType, String targetId, String outcome,
                                  Map<String, ?> details) {
+        return appendAs(currentActor(), action, targetType, targetId, outcome, details);
+    }
+
+    /**
+     * Applies an attributed event (for example {@code hris} or {@code system}) without relying on
+     * the security context, which machine-driven changes do not have.
+     */
+    @Transactional
+    public AuditEventView appendAs(String actor, String action, String targetType, String targetId,
+                                   String outcome, Map<String, ?> details) {
         String detailsJson = AuditDetails.json(details);
         synchronized (appendLock) {
             AuditEvent previous = repository.findTopByOrderBySeqDesc().orElse(null);
@@ -38,7 +48,7 @@ public class AuditService {
             AuditEvent event = AuditEvent.create(
                     seq,
                     System.currentTimeMillis(),
-                    currentActor(),
+                    actor,
                     action,
                     targetType,
                     targetId,
@@ -48,6 +58,12 @@ public class AuditService {
             // Flush so the sequence/gap is real before the surrounding transaction continues.
             return AuditEventView.from(repository.saveAndFlush(event));
         }
+    }
+
+    @Transactional
+    public AuditEventView appendAs(String actor, String action, String targetType, String targetId,
+                                   Map<String, ?> details) {
+        return appendAs(actor, action, targetType, targetId, "SUCCESS", details);
     }
 
     @Transactional

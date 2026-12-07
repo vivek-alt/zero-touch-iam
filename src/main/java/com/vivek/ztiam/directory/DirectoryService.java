@@ -83,11 +83,18 @@ public class DirectoryService {
         if (users.existsByEmailIgnoreCase(email)) {
             throw new ConflictException("Email already exists", "A user with email '" + email + "' already exists.");
         }
+        String employeeNumber = blankToNull(request.employeeNumber());
+        if (employeeNumber != null && users.findByEmployeeNumber(employeeNumber).isPresent()) {
+            throw new ConflictException("Employee number already exists",
+                    "A user with employee number '" + employeeNumber + "' already exists.");
+        }
 
         User user = new User();
         user.setUsername(username);
         user.setEmail(email);
         user.setDisplayName(blankToNull(request.displayName()));
+        user.setEmployeeNumber(employeeNumber);
+        user.setDepartment(blankToNull(request.department()));
         user.setEnabled(true);
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.setRoles(resolveRoles(request.roles(), List.of(DEFAULT_ROLE)));
@@ -117,6 +124,24 @@ public class DirectoryService {
             String displayName = blankToNull(request.displayName());
             user.setDisplayName(displayName);
             changes.put("displayName", displayName == null ? "" : displayName);
+        }
+        if (request.employeeNumber() != null) {
+            String employeeNumber = blankToNull(request.employeeNumber());
+            if (!Objects.equals(employeeNumber, user.getEmployeeNumber())) {
+                if (employeeNumber != null && users.findByEmployeeNumber(employeeNumber).isPresent()) {
+                    throw new ConflictException("Employee number already exists",
+                            "A user with employee number '" + employeeNumber + "' already exists.");
+                }
+                user.setEmployeeNumber(employeeNumber);
+                changes.put("employeeNumber", employeeNumber == null ? "" : employeeNumber);
+            }
+        }
+        if (request.department() != null) {
+            String department = blankToNull(request.department());
+            if (!Objects.equals(department, user.getDepartment())) {
+                user.setDepartment(department);
+                changes.put("department", department == null ? "" : department);
+            }
         }
         if (request.password() != null) {
             user.setPasswordHash(passwordEncoder.encode(request.password()));
@@ -248,6 +273,8 @@ public class DirectoryService {
                 user.getUsername(),
                 user.getEmail(),
                 user.getDisplayName(),
+                user.getEmployeeNumber(),
+                user.getDepartment(),
                 user.isEnabled(),
                 user.getRoles().stream()
                         .sorted(java.util.Comparator.comparing(Role::getName))

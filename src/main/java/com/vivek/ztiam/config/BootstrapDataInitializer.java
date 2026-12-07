@@ -49,6 +49,13 @@ public class BootstrapDataInitializer implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         Role adminRole = ensureRole(ADMIN_ROLE, "Full administrative access");
         Role userRole = ensureRole(USER_ROLE, "Baseline access for every employee");
+        if (properties.birthright() != null) {
+            properties.birthright().forEach((department, roleNames) -> {
+                for (String roleName : roleNames) {
+                    ensureRole(Role.normalize(roleName), "Birthright access for " + department);
+                }
+            });
+        }
 
         String username = properties.admin().username();
         User existing = users.findByUsername(username).orElse(null);

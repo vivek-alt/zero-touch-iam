@@ -1,0 +1,5 @@
+type,employeeNumber,username,email,displayName,department
+HIRE,E1001,priya.sharma,priya.sharma@example.com,Priya Sharma,Engineering
+HIRE,E1002,arjun.rao,arjun.rao@example.com,Arjun Rao,Finance
+MOVE,E1001,priya.sharma,priya.sharma@example.com,Priya Sharma,Platform
+TERMINATION,E1002,arjun.rao,arjun.rao@example.com,Arjun Rao,Finance

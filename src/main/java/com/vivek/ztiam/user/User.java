@@ -35,6 +35,12 @@ public class User {
     @Column(name = "display_name")
     private String displayName;
 
+    @Column(name = "employee_number", length = 64)
+    private String employeeNumber;
+
+    @Column(length = 120)
+    private String department;
+
     @Column(nullable = false)
     private boolean enabled = true;
 
@@ -98,6 +104,22 @@ public class User {
 
     public void setDisplayName(String displayName) {
         this.displayName = displayName;
+    }
+
+    public String getEmployeeNumber() {
+        return employeeNumber;
+    }
+
+    public void setEmployeeNumber(String employeeNumber) {
+        this.employeeNumber = employeeNumber;
+    }
+
+    public String getDepartment() {
+        return department;
+    }
+
+    public void setDepartment(String department) {
+        this.department = department;
     }
 
     public boolean isEnabled() {

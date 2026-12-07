@@ -7,8 +7,8 @@ automatically from events (HR hire/fire, role change, SSO login) — no manual a
 Shipped as a downloadable OCI image that runs with one command and **auto-initializes a working
 baseline on first boot** (bootstrap admin, default policies, working SSO).
 
-> **Status:** Phase 1a — directory (users, roles, groups) with RBAC and a tamper-evident
-> audit trail. Lifecycle engine (SCIM, JIT, JML) is next.
+> **Status:** Phase 1 — directory (users, roles, groups) with RBAC, a tamper-evident audit trail,
+> and an HRIS-driven joiner-mover-leaver engine. SCIM, JIT provisioning and the console are next.
 > Full feature catalog and roadmap in [`PLAN.md`](PLAN.md).
 
 ## Quick start
@@ -52,6 +52,7 @@ docker compose up -d
 | `DELETE /api/admin/groups/{groupId}/members/{userId}` | `ADMIN` | Remove member |
 | `GET /api/audit` | `ADMIN` | Audit events, newest first (`page`, `size`, `action`) |
 | `GET /api/audit/verify` | `ADMIN` | Recompute the hash chain and report the first broken sequence |
+| `POST /api/admin/lifecycle/sync` | `ADMIN` | Replay the HRIS feed (idempotent) |
 
 Authenticate with HTTP Basic (`curl -u admin:admin123 …`) or the form login. Unauthenticated API
 calls return `401`; insufficient roles return `403`; errors use RFC 9457 `application/problem+json`.
@@ -73,6 +74,34 @@ so editing, inserting, or deleting history is detectable. `GET /api/audit/verify
 chain from the stored columns (bypassing the JPA cache) and reports the first broken sequence.
 The `audit_events` table is only ever appended to — the repository exposes no update or delete.
 
+## Zero-touch lifecycle
+
+`POST /api/admin/lifecycle/sync` replays the bundled HRIS feed
+(`src/main/resources/demo/hr-events.csv`) through the lifecycle engine:
+
+| HR event | Automatic effect |
+|---|---|
+| `HIRE` | Account created, department recorded, birthright roles granted, audited as `HR_HIRE` |
+| `MOVE` | Department updated, entitlements recomputed from birthright (stale roles removed), audited as `HR_MOVE` |
+| `TERMINATION` | Account disabled immediately, all roles revoked, audited as `HR_TERMINATION` |
+
+Application is idempotent — `employeeNumber` is the key, so replaying a feed reports every event as
+`skipped` instead of duplicating accounts. Applied changes publish a `UserLifecycleEvent` that the
+audit listener records in the same transaction; that is the seam where webhooks, outbound SCIM
+provisioning and reconciliation will attach.
+
+Birthright access is configuration rather than code:
+
+```yaml
+zt-iam:
+  birthright:
+    Engineering: [USER, ENGINEERING]
+    default: [USER]
+```
+
+Roles referenced here are seeded on boot, and HR-provisioned accounts receive a random secret (no
+human knows it), so activation goes through account recovery.
+
 ## Configuration
 
 All configuration is env-driven (12-factor). See `.env.example` for the full list.
@@ -87,6 +116,7 @@ All configuration is env-driven (12-factor). See `.env.example` for the full lis
 | `ZT_IAM_ADMIN_USERNAME` | `admin` | Bootstrap admin |
 | `ZT_IAM_ADMIN_PASSWORD` | `admin123` | Bootstrap admin password |
 | `ZT_IAM_ADMIN_EMAIL` | `admin@example.com` | Bootstrap admin email |
+| `ZT_IAM_BIRTHRIGHT_*` | built-in department map | Department → birthright roles |
 
 ## Development
 

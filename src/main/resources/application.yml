@@ -40,3 +40,16 @@ zt-iam:
     username: ${ZT_IAM_ADMIN_USERNAME:admin}
     password: ${ZT_IAM_ADMIN_PASSWORD:admin123}
     email: ${ZT_IAM_ADMIN_EMAIL:admin@example.com}
+  # Department → birthright roles applied automatically to every joiner and recomputed on moves.
+  birthright:
+    Engineering:
+      - USER
+      - ENGINEERING
+    Finance:
+      - USER
+      - FINANCE
+    Platform:
+      - USER
+      - PLATFORM
+    default:
+      - USER
