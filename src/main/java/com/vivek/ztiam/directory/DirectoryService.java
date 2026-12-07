@@ -73,6 +73,17 @@ public class DirectoryService {
         return toView(requireUser(id));
     }
 
+    /**
+     * Every user as a view, ordered by username. Used by the SCIM server, which filters in memory
+     * because SCIM filters are arbitrary attribute expressions rather than fixed query methods.
+     */
+    @Transactional(readOnly = true)
+    public List<UserView> listAllUsers() {
+        return users.findAll(Sort.by(Sort.Direction.ASC, "username")).stream()
+                .map(this::toView)
+                .toList();
+    }
+
     @Transactional
     public UserView createUser(CreateUserRequest request) {
         String username = request.username().trim();
@@ -208,6 +219,11 @@ public class DirectoryService {
     @Transactional(readOnly = true)
     public List<GroupView> listGroups() {
         return groups.findAllByOrderByNameAsc().stream().map(this::toView).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public GroupView getGroup(UUID id) {
+        return toView(requireGroup(id));
     }
 
     @Transactional

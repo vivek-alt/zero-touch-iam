@@ -7,9 +7,9 @@ automatically from events (HR hire/fire, role change, SSO login) — no manual a
 Shipped as a downloadable OCI image that runs with one command and **auto-initializes a working
 baseline on first boot** (bootstrap admin, default policies, working SSO).
 
-> **Status:** Phase 1 — directory (users, roles, groups) with RBAC, a tamper-evident audit trail,
-> and an HRIS-driven joiner-mover-leaver engine. SCIM, JIT provisioning and the console are next.
-> Full feature catalog and roadmap in [`PLAN.md`](PLAN.md).
+> **Status:** Phase 1 — directory (users, roles, groups) with RBAC, a tamper-evident audit trail, an
+> HRIS-driven joiner-mover-leaver engine, and an inbound SCIM 2.0 server. JIT provisioning and the
+> console are next. Full feature catalog and roadmap in [`PLAN.md`](PLAN.md).
 
 ## Quick start
 
@@ -53,6 +53,12 @@ docker compose up -d
 | `GET /api/audit` | `ADMIN` | Audit events, newest first (`page`, `size`, `action`) |
 | `GET /api/audit/verify` | `ADMIN` | Recompute the hash chain and report the first broken sequence |
 | `POST /api/admin/lifecycle/sync` | `ADMIN` | Replay the HRIS feed (idempotent) |
+| `GET /scim/v2/ServiceProviderConfig` | SCIM token | Advertised SCIM capabilities |
+| `GET /scim/v2/Schemas`, `/ResourceTypes` | SCIM token | Schema and resource-type discovery |
+| `GET/POST /scim/v2/Users` | SCIM token | List (`filter`, `startIndex`, `count`) or create users |
+| `GET/PUT/PATCH/DELETE /scim/v2/Users/{id}` | SCIM token | Read, replace, patch (incl. `active:false`), delete |
+| `GET/POST /scim/v2/Groups` | SCIM token | List or create groups |
+| `GET/PATCH /scim/v2/Groups/{id}` | SCIM token | Read or change group membership |
 
 Authenticate with HTTP Basic (`curl -u admin:admin123 …`) or the form login. Unauthenticated API
 calls return `401`; insufficient roles return `403`; errors use RFC 9457 `application/problem+json`.
@@ -102,6 +108,50 @@ zt-iam:
 Roles referenced here are seeded on boot, and HR-provisioned accounts receive a random secret (no
 human knows it), so activation goes through account recovery.
 
+## SCIM 2.0 provisioning (inbound)
+
+Identity providers provision into Zero-Touch IAM over SCIM 2.0 (RFC 7643/7644). Everything lives
+under `/scim/v2` and accepts **only** the configured bearer token — an admin password or browser
+session cannot reach it, and `admin`/`admin123` over Basic auth returns `401` there.
+
+```bash
+export ZT_IAM_SCIM_TOKEN=$(openssl rand -hex 32)   # unset ⇒ a random token is generated and logged at boot
+
+curl -s http://localhost:8080/scim/v2/Users \
+  -H "Authorization: Bearer $ZT_IAM_SCIM_TOKEN"
+
+curl -s http://localhost:8080/scim/v2/Users \
+  -H "Authorization: Bearer $ZT_IAM_SCIM_TOKEN" \
+  -H "Content-Type: application/scim+json" \
+  -d '{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User",
+                  "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"],
+       "userName":"ada",
+       "displayName":"Ada Lovelace",
+       "emails":[{"value":"ada@example.com","primary":true}],
+       "externalId":"E-42",
+       "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User":{"department":"Engineering"}}'
+```
+
+| Capability | Behaviour |
+|---|---|
+| Resources | `Users`, `Groups`, plus `ServiceProviderConfig`, `Schemas`, `ResourceTypes` |
+| Filtering | `eq ne co sw ew gt ge lt le pr`, combined with `and` / `or`; anything else → `400 invalidFilter` |
+| PATCH | `add` / `replace` / `remove`, with or without `path`, including `members[value eq "<id>"]` |
+| `active:false` | Soft deprovision: the account is disabled immediately, audited as `USER_DISABLE` |
+| `DELETE` | Hard delete of the directory record |
+| Concurrency | Every resource carries a strong `ETag`; a stale `If-Match` returns `412` |
+| Enterprise User | `externalId` ≡ `employeeNumber`, plus `department` (drives birthright access) |
+| Audit | Every SCIM write is attributed to actor `scim` in the same hash-chained trail |
+| Errors | SCIM error envelope (`urn:ietf:params:scim:api:messages:2.0:Error`) with `scimType` |
+
+Accounts created by an IdP receive a random local password, so users activate through account
+recovery rather than a credential the IdP never sees.
+
+Deliberate limits in this phase: `userName` and group `displayName` are immutable (they are the
+stable directory keys), `/Bulk` is not implemented, sorting is not advertised, and filters are
+evaluated in memory — appropriate for a single-tenant directory, with pushdown deferred until the
+directory outgrows it.
+
 ## Configuration
 
 All configuration is env-driven (12-factor). See `.env.example` for the full list.
@@ -116,6 +166,7 @@ All configuration is env-driven (12-factor). See `.env.example` for the full lis
 | `ZT_IAM_ADMIN_USERNAME` | `admin` | Bootstrap admin |
 | `ZT_IAM_ADMIN_PASSWORD` | `admin123` | Bootstrap admin password |
 | `ZT_IAM_ADMIN_EMAIL` | `admin@example.com` | Bootstrap admin email |
+| `ZT_IAM_SCIM_TOKEN` | generated + logged | Bearer token required on `/scim/v2/**` |
 | `ZT_IAM_BIRTHRIGHT_*` | built-in department map | Department → birthright roles |
 
 ## Development
@@ -127,8 +178,9 @@ Prerequisites: JDK 21.
 ./gradlew bootRun      # run locally (demo profile, embedded H2)
 ```
 
-Package layout: `com.vivek.ztiam` — `user`, `role`, `group`, `directory`, `audit`, `security`,
-`config`, `web` packages. Integration tests (`src/test`) exercise the API against H2 in-memory.
+Package layout: `com.vivek.ztiam` — `user`, `role`, `group`, `directory`, `audit`, `lifecycle`,
+`scim`, `security`, `config`, `web` packages. Integration tests (`src/test`) exercise the API against
+H2 in-memory.
 
 ## License
 

@@ -40,6 +40,9 @@ zt-iam:
     username: ${ZT_IAM_ADMIN_USERNAME:admin}
     password: ${ZT_IAM_ADMIN_PASSWORD:admin123}
     email: ${ZT_IAM_ADMIN_EMAIL:admin@example.com}
+  # Bearer token inbound SCIM clients (Okta/Entra/…) must present. Empty = generate one at boot.
+  scim:
+    token: ${ZT_IAM_SCIM_TOKEN:}
   # Department → birthright roles applied automatically to every joiner and recomputed on moves.
   birthright:
     Engineering:
