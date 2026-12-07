@@ -1,0 +1,9 @@
+spring:
+  datasource:
+    url: ${ZT_IAM_DB_URL:jdbc:postgresql://localhost:5432/ztiam}
+    username: ${ZT_IAM_DB_USERNAME:ztiam}
+    password: ${ZT_IAM_DB_PASSWORD:ztiam}
+    driver-class-name: org.postgresql.Driver
+  h2:
+    console:
+      enabled: false

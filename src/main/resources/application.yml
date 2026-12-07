@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: zero-touch-iam
+  profiles:
+    default: demo
+  datasource:
+    url: ${ZT_IAM_DB_URL:jdbc:h2:file:./data/ztiam;AUTO_SERVER=TRUE}
+    username: ${ZT_IAM_DB_USERNAME:sa}
+    password: ${ZT_IAM_DB_PASSWORD:}
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+
+server:
+  port: ${SERVER_PORT:8080}
+  error:
+    include-message: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+zt-iam:
+  admin:
+    username: ${ZT_IAM_ADMIN_USERNAME:admin}
+    password: ${ZT_IAM_ADMIN_PASSWORD:admin123}
+    email: ${ZT_IAM_ADMIN_EMAIL:admin@example.com}
