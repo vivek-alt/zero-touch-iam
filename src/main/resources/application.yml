@@ -43,6 +43,16 @@ zt-iam:
   # Bearer token inbound SCIM clients (Okta/Entra/…) must present. Empty = generate one at boot.
   scim:
     token: ${ZT_IAM_SCIM_TOKEN:}
+  # JIT provisioning from an upstream OIDC IdP (configure spring.security.oauth2.client.* to enable).
+  federation:
+    enabled: ${ZT_IAM_FEDERATION_ENABLED:true}
+    require-verified-email: ${ZT_IAM_FEDERATION_REQUIRE_VERIFIED_EMAIL:true}
+    default-role: ${ZT_IAM_FEDERATION_DEFAULT_ROLE:USER}
+    groups-claim: ${ZT_IAM_FEDERATION_GROUPS_CLAIM:groups}
+    department-claim: ${ZT_IAM_FEDERATION_DEPARTMENT_CLAIM:department}
+    employee-number-claim: ${ZT_IAM_FEDERATION_EMPLOYEE_NUMBER_CLAIM:employeeNumber}
+    sync-roles-on-login: ${ZT_IAM_FEDERATION_SYNC_ROLES:true}
+    group-role-mappings: {}
   # Department → birthright roles applied automatically to every joiner and recomputed on moves.
   birthright:
     Engineering:

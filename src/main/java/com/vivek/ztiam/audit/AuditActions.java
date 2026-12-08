@@ -26,6 +26,10 @@ public final class AuditActions {
     public static final String HR_MOVE = "HR_MOVE";
     public static final String HR_TERMINATION = "HR_TERMINATION";
 
+    public static final String SSO_JIT_PROVISION = "SSO_JIT_PROVISION";
+    public static final String SSO_LINK = "SSO_LINK";
+    public static final String SSO_LOGIN = "SSO_LOGIN";
+
     private AuditActions() {
     }
 }

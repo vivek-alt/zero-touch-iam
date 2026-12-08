@@ -8,8 +8,9 @@ Shipped as a downloadable OCI image that runs with one command and **auto-initia
 baseline on first boot** (bootstrap admin, default policies, working SSO).
 
 > **Status:** Phase 1 — directory (users, roles, groups) with RBAC, a tamper-evident audit trail, an
-> HRIS-driven joiner-mover-leaver engine, and an inbound SCIM 2.0 server. JIT provisioning and the
-> console are next. Full feature catalog and roadmap in [`PLAN.md`](PLAN.md).
+> HRIS-driven joiner-mover-leaver engine, an inbound SCIM 2.0 server, and OIDC login with JIT
+> provisioning. TOTP MFA, the OIDC provider side and the console are next. Full feature catalog and
+> roadmap in [`PLAN.md`](PLAN.md).
 
 ## Quick start
 
@@ -59,6 +60,7 @@ docker compose up -d
 | `GET/PUT/PATCH/DELETE /scim/v2/Users/{id}` | SCIM token | Read, replace, patch (incl. `active:false`), delete |
 | `GET/POST /scim/v2/Groups` | SCIM token | List or create groups |
 | `GET/PATCH /scim/v2/Groups/{id}` | SCIM token | Read or change group membership |
+| `GET /oauth2/authorization/{id}` | none | Start federated SSO login (when an OIDC client is configured) |
 
 Authenticate with HTTP Basic (`curl -u admin:admin123 …`) or the form login. Unauthenticated API
 calls return `401`; insufficient roles return `403`; errors use RFC 9457 `application/problem+json`.
@@ -152,6 +154,50 @@ stable directory keys), `/Bulk` is not implemented, sorting is not advertised, a
 evaluated in memory — appropriate for a single-tenant directory, with pushdown deferred until the
 directory outgrows it.
 
+## Federated SSO login + JIT provisioning
+
+Configure one or more OIDC registrations and the login page offers the provider; the first successful
+login provisions the directory account from the assertion, and every later login reconciles it. That
+makes SSO the third zero-touch trigger alongside HRIS events and SCIM.
+
+```yaml
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          okta:
+            client-id: ${OIDC_CLIENT_ID}
+            client-secret: ${OIDC_CLIENT_SECRET}
+            scope: openid,email,profile,groups
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+        provider:
+          okta:
+            issuer-uri: https://example.okta.com
+
+zt-iam:
+  federation:
+    group-role-mappings:          # IdP group → directory role
+      eng-platform: PLATFORM
+      finance-team: FINANCE
+```
+
+| Behaviour | Detail |
+|---|---|
+| First login | Account created (username from `preferred_username`, else the email local part) with a random local password; audited `SSO_JIT_PROVISION` |
+| Existing email | Linked to the existing account when the IdP marks the email verified (`SSO_LINK`); never duplicated |
+| Later logins | `department`, `displayName`, `employeeNumber` reconciled from claims; audited `SSO_LOGIN` |
+| Roles | birthright roles for the department + mapped groups + `default-role`; roles JIT granted last time are swapped out, roles an administrator granted by hand are kept |
+| Disabled account | Login refused even though the IdP authenticated the user — the directory wins |
+| Unverified email | Refused before any account is created (`require-verified-email`) |
+| Audit actor | `sso:<registrationId>` in the same hash-chained trail |
+
+Claims are read from the ID token and userinfo, with `groups-claim`, `department-claim` and
+`employee-number-claim` configurable for IdPs that name them differently. `/api/me` reports the
+directory username, and sessions carry local authorities rather than IdP-supplied ones, so a role
+change (or a disable) takes effect at the next login without touching the IdP.
+
 ## Configuration
 
 All configuration is env-driven (12-factor). See `.env.example` for the full list.
@@ -167,6 +213,11 @@ All configuration is env-driven (12-factor). See `.env.example` for the full lis
 | `ZT_IAM_ADMIN_PASSWORD` | `admin123` | Bootstrap admin password |
 | `ZT_IAM_ADMIN_EMAIL` | `admin@example.com` | Bootstrap admin email |
 | `ZT_IAM_SCIM_TOKEN` | generated + logged | Bearer token required on `/scim/v2/**` |
+| `ZT_IAM_FEDERATION_ENABLED` | `true` | Wire OIDC login (requires a registration) |
+| `ZT_IAM_FEDERATION_REQUIRE_VERIFIED_EMAIL` | `true` | Refuse assertions whose email is unverified |
+| `ZT_IAM_FEDERATION_DEFAULT_ROLE` | `USER` | Role every federated account receives |
+| `ZT_IAM_FEDERATION_GROUPS_CLAIM` | `groups` | Claim carrying the IdP's group list |
+| `ZT_IAM_FEDERATION_SYNC_ROLES` | `true` | Recompute federation-owned roles on each login |
 | `ZT_IAM_BIRTHRIGHT_*` | built-in department map | Department → birthright roles |
 
 ## Development
@@ -179,8 +230,8 @@ Prerequisites: JDK 21.
 ```
 
 Package layout: `com.vivek.ztiam` — `user`, `role`, `group`, `directory`, `audit`, `lifecycle`,
-`scim`, `security`, `config`, `web` packages. Integration tests (`src/test`) exercise the API against
-H2 in-memory.
+`scim`, `federation`, `security`, `config`, `web` packages. Integration tests (`src/test`) exercise
+the API against H2 in-memory.
 
 ## License
 

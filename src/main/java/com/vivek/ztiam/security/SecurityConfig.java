@@ -1,10 +1,13 @@
 package com.vivek.ztiam.security;
 
+import com.vivek.ztiam.federation.FederatedUserService;
+import com.vivek.ztiam.federation.FederationProperties;
 import com.vivek.ztiam.scim.ScimBearerTokenFilter;
 import com.vivek.ztiam.scim.ScimConstants;
 import com.vivek.ztiam.scim.ScimTokenProvider;
 import java.util.HashMap;
 import java.util.Map;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -18,6 +21,7 @@ import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
@@ -29,6 +33,7 @@ public class SecurityConfig {
 
     private static final String[] PUBLIC_PATHS = {
             "/", "/login", "/error",
+            "/oauth2/**", "/login/oauth2/**",
             "/actuator/health", "/actuator/health/**",
             "/h2-console/**",
             "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html"
@@ -57,7 +62,10 @@ public class SecurityConfig {
 
     @Bean
     @Order(2)
-    SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain filterChain(HttpSecurity http,
+                                    ObjectProvider<ClientRegistrationRepository> clientRegistrations,
+                                    FederatedUserService federatedUsers,
+                                    FederationProperties federation) throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(PUBLIC_PATHS).permitAll()
@@ -73,6 +81,13 @@ public class SecurityConfig {
                 .exceptionHandling(ex -> ex.defaultAuthenticationEntryPointFor(
                         new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
                         PathPatternRequestMatcher.pathPattern("/api/**")));
+
+        // Federated login is only wired when an IdP registration exists and federation is enabled,
+        // so a plain single-container demo does not depend on an external IdP.
+        if (federation.enabled() && clientRegistrations.getIfAvailable() != null) {
+            http.oauth2Login(oauth2 -> oauth2.userInfoEndpoint(
+                    endpoint -> endpoint.oidcUserService(federatedUsers)));
+        }
         return http.build();
     }
 
