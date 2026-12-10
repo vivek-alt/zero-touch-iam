@@ -53,6 +53,14 @@ zt-iam:
     employee-number-claim: ${ZT_IAM_FEDERATION_EMPLOYEE_NUMBER_CLAIM:employeeNumber}
     sync-roles-on-login: ${ZT_IAM_FEDERATION_SYNC_ROLES:true}
     group-role-mappings: {}
+  # TOTP second factor: secrets AES-GCM encrypted with ZT_IAM_MFA_ENCRYPTION_KEY.
+  mfa:
+    encryption-key: ${ZT_IAM_MFA_ENCRYPTION_KEY:}
+    issuer: ${ZT_IAM_MFA_ISSUER:Zero-Touch IAM}
+    digits: 6
+    period: 30
+    window: 1
+    max-attempts: ${ZT_IAM_MFA_MAX_ATTEMPTS:5}
   # Department → birthright roles applied automatically to every joiner and recomputed on moves.
   birthright:
     Engineering:

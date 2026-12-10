@@ -30,6 +30,12 @@ public final class AuditActions {
     public static final String SSO_LINK = "SSO_LINK";
     public static final String SSO_LOGIN = "SSO_LOGIN";
 
+    public static final String MFA_TOTP_ENROLLED = "MFA_TOTP_ENROLLED";
+    public static final String MFA_TOTP_REMOVED = "MFA_TOTP_REMOVED";
+    public static final String MFA_TOTP_VERIFIED = "MFA_TOTP_VERIFIED";
+    public static final String MFA_TOTP_FAILED = "MFA_TOTP_FAILED";
+    public static final String MFA_RESET = "MFA_RESET";
+
     private AuditActions() {
     }
 }

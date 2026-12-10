@@ -8,9 +8,9 @@ Shipped as a downloadable OCI image that runs with one command and **auto-initia
 baseline on first boot** (bootstrap admin, default policies, working SSO).
 
 > **Status:** Phase 1 — directory (users, roles, groups) with RBAC, a tamper-evident audit trail, an
-> HRIS-driven joiner-mover-leaver engine, an inbound SCIM 2.0 server, and OIDC login with JIT
-> provisioning. TOTP MFA, the OIDC provider side and the console are next. Full feature catalog and
-> roadmap in [`PLAN.md`](PLAN.md).
+> HRIS-driven joiner-mover-leaver engine, an inbound SCIM 2.0 server, OIDC login with JIT
+> provisioning, and TOTP second-factor authentication. The OIDC provider side and the console are
+> next. Full feature catalog and roadmap in [`PLAN.md`](PLAN.md).
 
 ## Quick start
 
@@ -61,6 +61,13 @@ docker compose up -d
 | `GET/POST /scim/v2/Groups` | SCIM token | List or create groups |
 | `GET/PATCH /scim/v2/Groups/{id}` | SCIM token | Read or change group membership |
 | `GET /oauth2/authorization/{id}` | none | Start federated SSO login (when an OIDC client is configured) |
+| `GET /login/mfa` | none | Second-factor challenge page (requires a pending password step) |
+| `POST /login/mfa` | pending login | Verify the TOTP code and complete the session |
+| `GET /api/me/mfa` | any user | TOTP enrolment status |
+| `POST /api/me/mfa/totp` | any user | Start (or restart) enrolment; returns secret + `otpauth://` URI |
+| `POST /api/me/mfa/totp/confirm` | any user | Confirm enrolment with a current code |
+| `DELETE /api/me/mfa/totp` | any user | Remove the factor (requires a current code) |
+| `POST /api/admin/users/{id}/mfa/reset` | `ADMIN` | Clear a lost factor; audited |
 
 Authenticate with HTTP Basic (`curl -u admin:admin123 …`) or the form login. Unauthenticated API
 calls return `401`; insufficient roles return `403`; errors use RFC 9457 `application/problem+json`.
@@ -198,6 +205,37 @@ Claims are read from the ID token and userinfo, with `groups-claim`, `department
 directory username, and sessions carry local authorities rather than IdP-supplied ones, so a role
 change (or a disable) takes effect at the next login without touching the IdP.
 
+## Two-factor authentication (TOTP)
+
+Enrolment is self-service and optional per account. Once confirmed, the password step alone no longer
+creates a session: it parks the authentication and requires a code from an authenticator app.
+
+```bash
+# 1. start enrolment (authenticated session) — scan the otpauth URI or enter the secret
+curl -sb cookies -X POST http://localhost:8080/api/me/mfa/totp
+# {"secret":"...","otpauthUri":"otpauth://totp/Zero-Touch%20IAM:ada?secret=...&issuer=..."}
+
+# 2. confirm with the current code
+curl -sb cookies -H 'Content-Type: application/json' \
+  -d '{"code":"123456"}' http://localhost:8080/api/me/mfa/totp/confirm
+```
+
+| Behaviour | Detail |
+|---|---|
+| Gate | `POST /login` → `302 /login/mfa` while a confirmed factor exists; nothing is authorised until the code verifies |
+| Replay | An accepted code's time step is stored, so the same code can never be used twice |
+| Drift | Codes are accepted within ±1 time step (configurable) |
+| Basic auth | Rejected with `401` for accounts with a confirmed factor — the password alone cannot bypass MFA |
+| Removal | Requires a current code; an administrator can clear a lost factor via `/api/admin/users/{id}/mfa/reset` |
+| Attempts | 5 bad codes discard the pending login (the password must be re-entered) |
+| Secrets at rest | AES-256-GCM via `ZT_IAM_MFA_ENCRYPTION_KEY`; an unset key uses a built-in demo key and logs a warning |
+| Audit | `MFA_TOTP_ENROLLED`, `MFA_TOTP_VERIFIED`, `MFA_TOTP_FAILED`, `MFA_TOTP_REMOVED`, `MFA_RESET` in the hash chain |
+
+The algorithm is RFC 6238 over HMAC-SHA1 (RFC 4226) with RFC 4648 base32, implemented in
+`mfa/Totp.java` and pinned by the RFC's test vectors. The previously planned
+`dev.samstevens.totp` artifact has had no release since 2020 and pulls a QR-code stack this server
+does not need.
+
 ## Configuration
 
 All configuration is env-driven (12-factor). See `.env.example` for the full list.
@@ -218,6 +256,9 @@ All configuration is env-driven (12-factor). See `.env.example` for the full lis
 | `ZT_IAM_FEDERATION_DEFAULT_ROLE` | `USER` | Role every federated account receives |
 | `ZT_IAM_FEDERATION_GROUPS_CLAIM` | `groups` | Claim carrying the IdP's group list |
 | `ZT_IAM_FEDERATION_SYNC_ROLES` | `true` | Recompute federation-owned roles on each login |
+| `ZT_IAM_MFA_ENCRYPTION_KEY` | built-in demo key | Base64 32-byte AES key that protects TOTP secrets |
+| `ZT_IAM_MFA_ISSUER` | `Zero-Touch IAM` | Label shown in authenticator apps |
+| `ZT_IAM_MFA_MAX_ATTEMPTS` | `5` | Bad codes before the pending login is discarded |
 | `ZT_IAM_BIRTHRIGHT_*` | built-in department map | Department → birthright roles |
 
 ## Development
@@ -230,8 +271,8 @@ Prerequisites: JDK 21.
 ```
 
 Package layout: `com.vivek.ztiam` — `user`, `role`, `group`, `directory`, `audit`, `lifecycle`,
-`scim`, `federation`, `security`, `config`, `web` packages. Integration tests (`src/test`) exercise
-the API against H2 in-memory.
+`scim`, `federation`, `mfa`, `security`, `config`, `web` packages. Integration tests (`src/test`)
+exercise the API against H2 in-memory.
 
 ## License
 

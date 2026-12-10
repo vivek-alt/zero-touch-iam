@@ -2,6 +2,9 @@ package com.vivek.ztiam.security;
 
 import com.vivek.ztiam.federation.FederatedUserService;
 import com.vivek.ztiam.federation.FederationProperties;
+import com.vivek.ztiam.mfa.MfaAuthenticationSuccessHandler;
+import com.vivek.ztiam.mfa.MfaBasicAuthGuardFilter;
+import com.vivek.ztiam.mfa.MfaService;
 import com.vivek.ztiam.scim.ScimBearerTokenFilter;
 import com.vivek.ztiam.scim.ScimConstants;
 import com.vivek.ztiam.scim.ScimTokenProvider;
@@ -25,6 +28,8 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 
 @Configuration
@@ -32,7 +37,7 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
 public class SecurityConfig {
 
     private static final String[] PUBLIC_PATHS = {
-            "/", "/login", "/error",
+            "/", "/login", "/login/mfa", "/error",
             "/oauth2/**", "/login/oauth2/**",
             "/actuator/health", "/actuator/health/**",
             "/h2-console/**",
@@ -65,13 +70,18 @@ public class SecurityConfig {
     SecurityFilterChain filterChain(HttpSecurity http,
                                     ObjectProvider<ClientRegistrationRepository> clientRegistrations,
                                     FederatedUserService federatedUsers,
-                                    FederationProperties federation) throws Exception {
+                                    FederationProperties federation,
+                                    MfaAuthenticationSuccessHandler mfaSuccessHandler,
+                                    MfaService mfaService,
+                                    SecurityContextRepository securityContextRepository) throws Exception {
         http
+                .securityContext(context -> context.securityContextRepository(securityContextRepository))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(PUBLIC_PATHS).permitAll()
                         .requestMatchers("/api/admin/**", "/api/audit/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
-                .formLogin(Customizer.withDefaults())
+                // Password success either completes the login or parks it for the TOTP step.
+                .formLogin(form -> form.successHandler(mfaSuccessHandler))
                 .httpBasic(Customizer.withDefaults())
                 // API clients authenticate with Basic / OIDC bearer tokens rather than session
                 // cookies, so CSRF tokens would only break them. Browser flows keep CSRF protection.
@@ -80,7 +90,9 @@ public class SecurityConfig {
                 // Unauthenticated API calls get 401 instead of a redirect to the login page.
                 .exceptionHandling(ex -> ex.defaultAuthenticationEntryPointFor(
                         new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
-                        PathPatternRequestMatcher.pathPattern("/api/**")));
+                        PathPatternRequestMatcher.pathPattern("/api/**")))
+                // Basic auth carries only the password, so it must not bypass an enrolled factor.
+                .addFilterAfter(new MfaBasicAuthGuardFilter(mfaService), BasicAuthenticationFilter.class);
 
         // Federated login is only wired when an IdP registration exists and federation is enabled,
         // so a plain single-container demo does not depend on an external IdP.

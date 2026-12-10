@@ -121,7 +121,7 @@ The differentiator is **not** "another SSO server" (Keycloak, Zitadel, authentik
 | SAML IdP (stretch) | OpenSAML | Serving SAML apps |
 | SCIM 2.0 server | **Captain Goldfish `scim-sdk-server`** | RFC 7643/7644 implementation: PatchOp, filtering, ETags |
 | Passkeys / WebAuthn | **Spring Security 7 native `spring-security-webauthn`** | `http.webAuthn(...)` — no third-party lib |
-| TOTP | `dev.samstevens.totp` | Clean, maintained |
+| TOTP | in-house RFC 6238 (`mfa/Totp.java`) | No maintained Java TOTP lib; the common one is from 2020 and pulls QR/ZXing |
 | Password hashing | **Argon2id** (`argon2-jvm`) via `DelegatingPasswordEncoder` | NIST-recommended KDF |
 | Policy engine | **jCasbin** | Embedded RBAC/ABAC, policy-as-code files, no sidecar |
 | Persistence | Spring Data JPA + Hibernate | Standard |
