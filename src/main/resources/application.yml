@@ -3,6 +3,23 @@ spring:
     name: zero-touch-iam
   profiles:
     default: demo
+  security:
+    oauth2:
+      # OIDC provider: relying parties register here. The default client is the console, a public
+      # client that must use PKCE; consent is skipped (single-tenant, first-party client).
+      authorizationserver:
+        issuer: ${ZT_IAM_OIDC_ISSUER:http://localhost:${server.port:8080}}
+        client:
+          ztiam-console:
+            registration:
+              client-id: ${ZT_IAM_OIDC_CLIENT_ID:ztiam-console}
+              client-name: Zero-Touch IAM Console
+              client-authentication-methods: none
+              authorization-grant-types: authorization_code,refresh_token
+              redirect-uris: ${ZT_IAM_OIDC_REDIRECT_URIS:http://localhost:8080/login/oauth2/code/ztiam}
+              scopes: openid,profile,email
+            require-authorization-consent: false
+            require-proof-key: true
   datasource:
     url: ${ZT_IAM_DB_URL:jdbc:h2:file:./data/ztiam;AUTO_SERVER=TRUE}
     username: ${ZT_IAM_DB_USERNAME:sa}

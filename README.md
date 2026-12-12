@@ -9,8 +9,9 @@ baseline on first boot** (bootstrap admin, default policies, working SSO).
 
 > **Status:** Phase 1 — directory (users, roles, groups) with RBAC, a tamper-evident audit trail, an
 > HRIS-driven joiner-mover-leaver engine, an inbound SCIM 2.0 server, OIDC login with JIT
-> provisioning, and TOTP second-factor authentication. The OIDC provider side and the console are
-> next. Full feature catalog and roadmap in [`PLAN.md`](PLAN.md).
+> provisioning, TOTP second-factor authentication, and an OIDC provider for downstream apps. The
+> policy engine and the console are next. Full feature catalog and roadmap in
+> [`PLAN.md`](PLAN.md).
 
 ## Quick start
 
@@ -68,6 +69,11 @@ docker compose up -d
 | `POST /api/me/mfa/totp/confirm` | any user | Confirm enrolment with a current code |
 | `DELETE /api/me/mfa/totp` | any user | Remove the factor (requires a current code) |
 | `POST /api/admin/users/{id}/mfa/reset` | `ADMIN` | Clear a lost factor; audited |
+| `GET /.well-known/openid-configuration` | none | OIDC discovery (issuer, endpoints, PKCE) |
+| `GET /oauth2/jwks` | none | Public signing keys |
+| `GET /oauth2/authorize` | browser login | Authorization endpoint (PKCE required) |
+| `POST /oauth2/token` | client | Token endpoint (code + refresh) |
+| `GET /userinfo` | bearer token | OIDC userinfo (`sub`, `roles`, `preferred_username`) |
 
 Authenticate with HTTP Basic (`curl -u admin:admin123 …`) or the form login. Unauthenticated API
 calls return `401`; insufficient roles return `403`; errors use RFC 9457 `application/problem+json`.
@@ -236,6 +242,43 @@ The algorithm is RFC 6238 over HMAC-SHA1 (RFC 4226) with RFC 4648 base32, implem
 `dev.samstevens.totp` artifact has had no release since 2020 and pulls a QR-code stack this server
 does not need.
 
+## SSO provider (OIDC)
+
+Downstream applications sign users in through Zero-Touch IAM, so the directory and its roles are the
+single source of truth for every app, and an app that redirects here gets the password + TOTP flow
+for free.
+
+```yaml
+spring:
+  security:
+    oauth2:
+      authorizationserver:
+        issuer: https://iam.example.com
+        client:
+          my-portal:
+            registration:
+              client-id: my-portal
+              client-authentication-methods: none        # public client, PKCE required
+              authorization-grant-types: authorization_code,refresh_token
+              redirect-uris: https://portal.example.com/login/oauth2/code/ztiam
+              scopes: openid,profile,email
+            require-authorization-consent: false
+            require-proof-key: true
+```
+
+| Behaviour | Detail |
+|---|---|
+| Discovery | `/.well-known/openid-configuration` advertises the issuer, endpoints and `S256` PKCE |
+| Login | The authorization endpoint reuses the form + TOTP chain; an unauthenticated request is parked and resumed after login |
+| Tokens | RS256 JWTs from a boot-generated RSA key; ID and access tokens carry `roles` (directory role names) and `preferred_username` |
+| Userinfo | `GET /userinfo` returns `sub`, `preferred_username` and `roles` |
+| Seeded client | `ztiam-console` (public, PKCE, no consent screen) so a fresh container has a working client |
+| State | Registered clients, authorizations and refresh tokens are in memory, so a restart signs everyone out |
+
+Keys, clients and authorizations are in memory in this phase: fine for a single container, and the
+seam where a JDBC-backed `OAuth2AuthorizationService` will attach when multi-instance deployments
+matter.
+
 ## Configuration
 
 All configuration is env-driven (12-factor). See `.env.example` for the full list.
@@ -259,6 +302,9 @@ All configuration is env-driven (12-factor). See `.env.example` for the full lis
 | `ZT_IAM_MFA_ENCRYPTION_KEY` | built-in demo key | Base64 32-byte AES key that protects TOTP secrets |
 | `ZT_IAM_MFA_ISSUER` | `Zero-Touch IAM` | Label shown in authenticator apps |
 | `ZT_IAM_MFA_MAX_ATTEMPTS` | `5` | Bad codes before the pending login is discarded |
+| `ZT_IAM_OIDC_ISSUER` | `http://localhost:8080` | Issuer advertised to relying parties |
+| `ZT_IAM_OIDC_CLIENT_ID` | `ztiam-console` | Seeded public client |
+| `ZT_IAM_OIDC_REDIRECT_URIS` | console callback | Allowed redirect URIs for the seeded client |
 | `ZT_IAM_BIRTHRIGHT_*` | built-in department map | Department → birthright roles |
 
 ## Development

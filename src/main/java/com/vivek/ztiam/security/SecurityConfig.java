@@ -50,7 +50,7 @@ public class SecurityConfig {
      * to the console's authentication chain.
      */
     @Bean
-    @Order(1)
+    @Order(2)
     SecurityFilterChain scimFilterChain(HttpSecurity http, ScimTokenProvider tokens) throws Exception {
         http
                 .securityMatcher(ScimConstants.BASE_PATH + "/**")
@@ -66,7 +66,7 @@ public class SecurityConfig {
     }
 
     @Bean
-    @Order(2)
+    @Order(3)
     SecurityFilterChain filterChain(HttpSecurity http,
                                     ObjectProvider<ClientRegistrationRepository> clientRegistrations,
                                     FederatedUserService federatedUsers,
