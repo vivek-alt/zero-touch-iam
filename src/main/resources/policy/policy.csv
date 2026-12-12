@@ -1,0 +1,10 @@
+# Authorization policy: subject, request-path regex, HTTP method ("*" = any).
+#
+# AUTHENTICATED is implicit for every signed-in principal (password, TOTP or federated login),
+# which is what keeps self-service endpoints independent of business roles.
+# Reviewed in code and versioned with the application; changes apply on restart.
+
+p, AUTHENTICATED, ^/api/me$, GET
+p, AUTHENTICATED, ^/api/me/mfa(/.*)?$, *
+p, ADMIN, ^/api/admin(/.*)?$, *
+p, ADMIN, ^/api/audit(/.*)?$, *

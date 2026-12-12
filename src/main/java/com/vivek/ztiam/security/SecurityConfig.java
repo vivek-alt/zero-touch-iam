@@ -1,5 +1,6 @@
 package com.vivek.ztiam.security;
 
+import com.vivek.ztiam.authz.CasbinAuthorizationManager;
 import com.vivek.ztiam.federation.FederatedUserService;
 import com.vivek.ztiam.federation.FederationProperties;
 import com.vivek.ztiam.mfa.MfaAuthenticationSuccessHandler;
@@ -73,12 +74,14 @@ public class SecurityConfig {
                                     FederationProperties federation,
                                     MfaAuthenticationSuccessHandler mfaSuccessHandler,
                                     MfaService mfaService,
-                                    SecurityContextRepository securityContextRepository) throws Exception {
+                                    SecurityContextRepository securityContextRepository,
+                                    CasbinAuthorizationManager casbinAuthorizationManager) throws Exception {
         http
                 .securityContext(context -> context.securityContextRepository(securityContextRepository))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(PUBLIC_PATHS).permitAll()
-                        .requestMatchers("/api/admin/**", "/api/audit/**").hasRole("ADMIN")
+                        // Every API request is a policy question (jCasbin), not a role matcher.
+                        .requestMatchers("/api/**").access(casbinAuthorizationManager)
                         .anyRequest().authenticated())
                 // Password success either completes the login or parks it for the TOTP step.
                 .formLogin(form -> form.successHandler(mfaSuccessHandler))

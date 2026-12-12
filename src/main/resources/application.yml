@@ -78,6 +78,10 @@ zt-iam:
     period: 30
     window: 1
     max-attempts: ${ZT_IAM_MFA_MAX_ATTEMPTS:5}
+  # Authorization policy-as-code (jCasbin). Mount a reviewed CSV in production if desired.
+  policy:
+    model: ${ZT_IAM_POLICY_MODEL:classpath:policy/model.conf}
+    policy: ${ZT_IAM_POLICY_FILE:classpath:policy/policy.csv}
   # Department → birthright roles applied automatically to every joiner and recomputed on moves.
   birthright:
     Engineering:

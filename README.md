@@ -7,11 +7,10 @@ automatically from events (HR hire/fire, role change, SSO login) — no manual a
 Shipped as a downloadable OCI image that runs with one command and **auto-initializes a working
 baseline on first boot** (bootstrap admin, default policies, working SSO).
 
-> **Status:** Phase 1 — directory (users, roles, groups) with RBAC, a tamper-evident audit trail, an
-> HRIS-driven joiner-mover-leaver engine, an inbound SCIM 2.0 server, OIDC login with JIT
-> provisioning, TOTP second-factor authentication, and an OIDC provider for downstream apps. The
-> policy engine and the console are next. Full feature catalog and roadmap in
-> [`PLAN.md`](PLAN.md).
+> **Status:** Phase 1 — directory (users, roles, groups), a jCasbin authorization policy, a
+> tamper-evident audit trail, an HRIS joiner-mover-leaver engine, inbound SCIM 2.0, OIDC login with
+> JIT provisioning, TOTP second factor, and an OIDC provider for downstream apps. The console and
+> the scripted lifecycle demo are next. Full feature catalog and roadmap in [`PLAN.md`](PLAN.md).
 
 ## Quick start
 
@@ -53,7 +52,8 @@ docker compose up -d
 | `PUT /api/admin/groups/{groupId}/members/{userId}` | `ADMIN` | Add member |
 | `DELETE /api/admin/groups/{groupId}/members/{userId}` | `ADMIN` | Remove member |
 | `GET /api/audit` | `ADMIN` | Audit events, newest first (`page`, `size`, `action`) |
-| `GET /api/audit/verify` | `ADMIN` | Recompute the hash chain and report the first broken sequence |
+| `GET /api/audit/verify` | policy | Recompute the hash chain and report the first broken sequence |
+| `GET /api/admin/policies` | policy (`ADMIN`) | Loaded Casbin model and rules |
 | `POST /api/admin/lifecycle/sync` | `ADMIN` | Replay the HRIS feed (idempotent) |
 | `GET /scim/v2/ServiceProviderConfig` | SCIM token | Advertised SCIM capabilities |
 | `GET /scim/v2/Schemas`, `/ResourceTypes` | SCIM token | Schema and resource-type discovery |
@@ -82,10 +82,28 @@ authenticate per request rather than with session cookies.
 
 ## Authorization model
 
-Roles are directory records; each role becomes a `ROLE_<NAME>` authority at login. `ADMIN` gates
-the admin and audit APIs; `USER` is the birthright role assigned when none is specified. Roles are
-managed through `/api/admin/roles` and assigned per user, so the model stays data-driven rather than
-hard-coded in the security configuration.
+Access is decided by a jCasbin policy (`policy/model.conf` + `policy/policy.csv`), not by role
+matchers in code. Every `/api/**` request becomes a `(subject, path, method)` question:
+
+- the subjects are each directory role the principal holds, plus the implicit `AUTHENTICATED`
+  subject, so self-service endpoints do not depend on business roles;
+- the policy is one path regex and HTTP method per role, and **deny is the default** — a new endpoint
+  is unreachable until a rule grants it;
+- roles are directory records, so authorities come from the database while what those roles may do
+  lives in reviewed, versioned policy files;
+- `GET /api/admin/policies` shows exactly what the running instance enforces.
+
+```
+# policy/policy.csv
+p, AUTHENTICATED, ^/api/me$, GET
+p, AUTHENTICATED, ^/api/me/mfa(/.*)?$, *
+p, ADMIN, ^/api/admin(/.*)?$, *
+p, ADMIN, ^/api/audit(/.*)?$, *
+```
+
+Point `ZT_IAM_POLICY_FILE` at a mounted CSV to change policy without rebuilding the image (changes
+apply on restart). The matcher is also the seam for ABAC: add request or subject attributes
+(department, resource owner) and match on them in `model.conf`.
 
 ## Audit trail
 
@@ -305,6 +323,8 @@ All configuration is env-driven (12-factor). See `.env.example` for the full lis
 | `ZT_IAM_OIDC_ISSUER` | `http://localhost:8080` | Issuer advertised to relying parties |
 | `ZT_IAM_OIDC_CLIENT_ID` | `ztiam-console` | Seeded public client |
 | `ZT_IAM_OIDC_REDIRECT_URIS` | console callback | Allowed redirect URIs for the seeded client |
+| `ZT_IAM_POLICY_FILE` | `classpath:policy/policy.csv` | Authorization policy (mount a reviewed file) |
+| `ZT_IAM_POLICY_MODEL` | `classpath:policy/model.conf` | Casbin model |
 | `ZT_IAM_BIRTHRIGHT_*` | built-in department map | Department → birthright roles |
 
 ## Development
@@ -317,8 +337,8 @@ Prerequisites: JDK 21.
 ```
 
 Package layout: `com.vivek.ztiam` — `user`, `role`, `group`, `directory`, `audit`, `lifecycle`,
-`scim`, `federation`, `mfa`, `security`, `config`, `web` packages. Integration tests (`src/test`)
-exercise the API against H2 in-memory.
+`scim`, `federation`, `mfa`, `authz`, `security`, `config`, `web` packages. Integration tests
+(`src/test`) exercise the API against H2 in-memory.
 
 ## License
 
