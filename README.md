@@ -8,9 +8,10 @@ Shipped as a downloadable OCI image that runs with one command and **auto-initia
 baseline on first boot** (bootstrap admin, default policies, working SSO).
 
 > **Status:** Phase 1 — directory (users, roles, groups), a jCasbin authorization policy, a
-> tamper-evident audit trail, an HRIS joiner-mover-leaver engine, inbound SCIM 2.0, OIDC login with
-> JIT provisioning, TOTP second factor, and an OIDC provider for downstream apps. The console and
-> the scripted lifecycle demo are next. Full feature catalog and roadmap in [`PLAN.md`](PLAN.md).
+> tamper-evident audit trail, an HRIS joiner-mover-leaver engine with a scripted demo, inbound
+> SCIM 2.0, OIDC login with JIT provisioning, TOTP second factor, an OIDC provider for downstream
+> apps, and an admin console at `/console`. Next: the user portal, the transactional outbox, and
+> Phase 2 governance. Full feature catalog and roadmap in [`PLAN.md`](PLAN.md).
 
 ## Quick start
 
@@ -54,7 +55,10 @@ docker compose up -d
 | `GET /api/audit` | `ADMIN` | Audit events, newest first (`page`, `size`, `action`) |
 | `GET /api/audit/verify` | policy | Recompute the hash chain and report the first broken sequence |
 | `GET /api/admin/policies` | policy (`ADMIN`) | Loaded Casbin model and rules |
-| `POST /api/admin/lifecycle/sync` | `ADMIN` | Replay the HRIS feed (idempotent) |
+| `POST /api/admin/lifecycle/sync` | policy (`ADMIN`) | Replay the HRIS feed (idempotent) |
+| `POST /api/admin/lifecycle/demo` | policy (`ADMIN`) | Paced joiner → mover → leaver run (`stepDelayMs`, 0–5000) |
+| `GET /console` | browser login | Admin console (Users, Roles & groups, Audit, Policy, Lifecycle demo) |
+| `GET /logout` | browser login | Sign out |
 | `GET /scim/v2/ServiceProviderConfig` | SCIM token | Advertised SCIM capabilities |
 | `GET /scim/v2/Schemas`, `/ResourceTypes` | SCIM token | Schema and resource-type discovery |
 | `GET/POST /scim/v2/Users` | SCIM token | List (`filter`, `startIndex`, `count`) or create users |
@@ -128,6 +132,22 @@ Application is idempotent — `employeeNumber` is the key, so replaying a feed r
 `skipped` instead of duplicating accounts. Applied changes publish a `UserLifecycleEvent` that the
 audit listener records in the same transaction; that is the seam where webhooks, outbound SCIM
 provisioning and reconciliation will attach.
+
+### Scripted demo (unattended)
+
+`POST /api/admin/lifecycle/demo?stepDelayMs=1200` replays the bundled feed one event at a time,
+each in its own transaction, pausing so an observer can watch hires appear, a mover change
+department (stale roles removed), and a leaver being disabled and stripped of roles. The two demo
+employees (`priya.sharma`, `arjun.rao`) are removed first so the run is repeatable, but only when
+the account matches both employee number and username — a colleague who happens to share an
+employee number is left untouched and reported as `skipped`.
+
+```bash
+scripts/lifecycle-demo.sh 1200     # curl wrapper; prints the timeline JSON and the audit chain check
+```
+
+In the console, the **Lifecycle demo** tab runs the same endpoint and renders the timeline; refresh
+the Users or Audit tab mid-run to see the changes land.
 
 Birthright access is configuration rather than code:
 
@@ -297,6 +317,23 @@ Keys, clients and authorizations are in memory in this phase: fine for a single 
 seam where a JDBC-backed `OAuth2AuthorizationService` will attach when multi-instance deployments
 matter.
 
+## Admin console
+
+Open `http://localhost:8080` after sign-in and you land on `/console` — a server-rendered console
+(static HTML/CSS/JS served by the app, no Node build step in the image) that drives the same REST
+API described above, so every action there is policy-checked and audited exactly like a script.
+
+| Tab | What it does |
+|---|---|
+| Users | Create accounts with roles, filter, enable/disable, edit role assignments, reset a lost TOTP factor |
+| Roles & groups | Add roles; create groups and add/remove members |
+| Audit | Recent events (filter by action, paged), plus "Verify chain" |
+| Policy | The loaded Casbin rules and model text |
+| Lifecycle demo | Runs joiner → mover → leaver with a configurable step delay and shows the timeline |
+
+Sign out is a plain `GET /logout` link. A non-admin can load the shell, but every API call behind it
+returns `403` from the policy.
+
 ## Configuration
 
 All configuration is env-driven (12-factor). See `.env.example` for the full list.
@@ -334,6 +371,7 @@ Prerequisites: JDK 21.
 ```bash
 ./gradlew build        # compile + test
 ./gradlew bootRun      # run locally (demo profile, embedded H2)
+scripts/lifecycle-demo.sh   # against a running instance: joiner -> mover -> leaver + audit check
 ```
 
 Package layout: `com.vivek.ztiam` — `user`, `role`, `group`, `directory`, `audit`, `lifecycle`,

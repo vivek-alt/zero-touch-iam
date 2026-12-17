@@ -61,7 +61,7 @@ public class LifecycleService {
         int terminated = 0;
         int skipped = 0;
         for (HrEvent event : feed) {
-            switch (apply(event)) {
+            switch (applyEvent(event)) {
                 case HIRED -> hired++;
                 case MOVED -> moved++;
                 case TERMINATED -> terminated++;
@@ -73,7 +73,12 @@ public class LifecycleService {
         return new LifecycleRunSummary(hired, moved, terminated, skipped, feed.size());
     }
 
-    private Outcome apply(HrEvent event) {
+    /**
+     * Applies a single event in its own transaction. The scenario runner paces events through this
+     * entry point so each step commits (and is observable) before the next one starts.
+     */
+    @Transactional
+    public Outcome applyEvent(HrEvent event) {
         return switch (event.type()) {
             case HIRE -> hire(event);
             case MOVE -> move(event);
@@ -182,7 +187,7 @@ public class LifecycleService {
         return roles.stream().map(Role::getName).sorted().toList();
     }
 
-    private enum Outcome {
+    public enum Outcome {
         HIRED, MOVED, TERMINATED, SKIPPED
     }
 }
