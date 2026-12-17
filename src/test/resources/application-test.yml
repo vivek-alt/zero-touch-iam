@@ -8,3 +8,10 @@ spring:
 zt-iam:
   scim:
     token: test-scim-token
+  # Tests drive WebhookDispatcher.dispatchDue() directly instead of waiting for the scheduler.
+  webhooks:
+    scheduling-enabled: false
+    max-attempts: 2
+    retry-base: 1s
+    retry-cap: 1s
+    request-timeout: 2s

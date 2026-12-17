@@ -12,6 +12,8 @@
     auditPage: 0,
     auditTotalPages: 1,
     modalSave: null,
+    webhooks: [],
+    deliveries: {},
   };
 
   // ---------------------------------------------------------------- helpers
@@ -422,6 +424,104 @@
     $$(".panel").forEach((panel) => panel.classList.toggle("active", panel.id === `tab-${name}`));
   }
 
+  // --------------------------------------------------------------- webhooks
+
+  async function refreshWebhooks() {
+    state.webhooks = (await api("/api/admin/webhooks")) || [];
+    renderWebhooks();
+  }
+
+  function renderWebhooks() {
+    const container = $("#webhooks-list");
+    container.replaceChildren();
+    if (state.webhooks.length === 0) {
+      container.append(h("p", { class: "muted", text: "No webhook subscriptions yet." }));
+      return;
+    }
+    for (const subscription of state.webhooks) {
+      const deliveryList = state.deliveries[subscription.id];
+      const card = h("div", { class: "card" },
+        h("div", { class: "card-head" },
+          h("h2", { text: subscription.url }),
+          h("span", { class: "badge " + (subscription.active ? "ok" : "off"), text: subscription.active ? "active" : "inactive" })),
+        subscription.description ? h("div", { class: "sub muted", text: subscription.description }) : null,
+        h("div", { class: "sub muted", text: "events: " + subscription.events }),
+        h("div", { class: "actions" },
+          h("button", { class: "btn small ghost", onclick: () => loadDeliveries(subscription) }, "Deliveries"),
+          h("button", { class: "btn small ghost", onclick: () => sendTest(subscription) }, "Send test"),
+          h("button", { class: "btn small ghost", onclick: () => deleteWebhook(subscription) }, "Delete")),
+        deliveryList === undefined ? null : renderDeliveries(subscription, deliveryList));
+      container.append(card);
+    }
+  }
+
+  function renderDeliveries(subscription, deliveries) {
+    const body = h("tbody", {});
+    if (deliveries.length === 0) {
+      body.append(h("tr", {}, h("td", { colspan: "7", class: "muted", text: "No deliveries yet." })));
+    }
+    for (const delivery of deliveries) {
+      const badgeClass = delivery.status === "DELIVERED" ? "ok" : delivery.status === "FAILED" ? "off" : "neutral";
+      body.append(h("tr", {},
+        h("td", {}, h("span", { class: "chip", text: delivery.eventType })),
+        h("td", {}, h("span", { class: "badge " + badgeClass, text: delivery.status })),
+        h("td", { text: String(delivery.attempts) }),
+        h("td", { text: delivery.lastStatusCode ? String(delivery.lastStatusCode) : "—" }),
+        h("td", { text: delivery.nextAttemptAt ? fmtDate(delivery.nextAttemptAt) : "—" }),
+        h("td", { text: delivery.deliveredAt ? fmtDate(delivery.deliveredAt) : "—" }),
+        h("td", { class: "actions-cell" },
+          delivery.status === "PENDING" ? null
+            : h("button", { class: "btn small ghost", onclick: () => retryDelivery(subscription, delivery) }, "Retry"))));
+    }
+    return h("div", { class: "table-wrap" },
+      h("table", {},
+        h("thead", {}, h("tr", {},
+          h("th", { text: "Event" }), h("th", { text: "Status" }), h("th", { text: "Attempts" }),
+          h("th", { text: "Last HTTP" }), h("th", { text: "Next attempt" }),
+          h("th", { text: "Delivered" }), h("th", {}))),
+        body));
+  }
+
+  async function loadDeliveries(subscription) {
+    try {
+      state.deliveries[subscription.id] = (await api(`/api/admin/webhooks/${subscription.id}/deliveries?limit=25`)) || [];
+      renderWebhooks();
+    } catch (error) {
+      report(error);
+    }
+  }
+
+  async function sendTest(subscription) {
+    try {
+      await api(`/api/admin/webhooks/${subscription.id}/test`, { method: "POST" });
+      toast(`Test delivery queued for ${subscription.url}`);
+      await loadDeliveries(subscription);
+    } catch (error) {
+      report(error);
+    }
+  }
+
+  async function retryDelivery(subscription, delivery) {
+    try {
+      await api(`/api/admin/webhooks/${subscription.id}/deliveries/${delivery.id}/retry`, { method: "POST" });
+      toast("Delivery re-queued");
+      await loadDeliveries(subscription);
+    } catch (error) {
+      report(error);
+    }
+  }
+
+  async function deleteWebhook(subscription) {
+    try {
+      await api(`/api/admin/webhooks/${subscription.id}`, { method: "DELETE" });
+      delete state.deliveries[subscription.id];
+      toast(`Deleted ${subscription.url}`);
+      await refreshWebhooks();
+    } catch (error) {
+      report(error);
+    }
+  }
+
   // ---------------------------------------------------------------- wiring
 
   function wireEvents() {
@@ -524,6 +624,30 @@
     $("#audit-verify").addEventListener("click", verifyChain);
 
     $("#demo-run").addEventListener("click", runDemo);
+    $("#webhook-refresh").addEventListener("click", () => refreshWebhooks().catch(report));
+    $("#webhook-new").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const data = new FormData(form);
+      const events = $$("#webhook-new input[name=event]:checked").map((input) => input.value);
+      const body = {
+        url: String(data.get("url") || "").trim(),
+        description: String(data.get("description") || "").trim() || null,
+        events: events.length ? events.join(",") : "*",
+      };
+      try {
+        const created = await api("/api/admin/webhooks", { method: "POST", body });
+        form.reset();
+        const banner = $("#webhook-secret");
+        banner.className = "banner good";
+        banner.textContent = `Signing secret for ${created.subscription.url} — copy it now, it is not shown again: ${created.secret}`;
+        state.deliveries[created.subscription.id] = [];
+        toast("Webhook subscription added");
+        await refreshWebhooks();
+      } catch (error) {
+        report(error);
+      }
+    });
 
     $("#modal-save").addEventListener("click", saveModal);
     $("#modal-cancel").addEventListener("click", closeModal);
@@ -549,7 +673,7 @@
     } catch (error) {
       showDenied(error);
     }
-    const results = await Promise.allSettled([refreshUsers(), refreshGroups(), loadAudit(), loadPolicy()]);
+    const results = await Promise.allSettled([refreshUsers(), refreshGroups(), loadAudit(), loadPolicy(), refreshWebhooks()]);
     for (const result of results) {
       if (result.status === "rejected") {
         report(result.reason);

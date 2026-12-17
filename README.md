@@ -10,8 +10,9 @@ baseline on first boot** (bootstrap admin, default policies, working SSO).
 > **Status:** Phase 1 — directory (users, roles, groups), a jCasbin authorization policy, a
 > tamper-evident audit trail, an HRIS joiner-mover-leaver engine with a scripted demo, inbound
 > SCIM 2.0, OIDC login with JIT provisioning, TOTP second factor, an OIDC provider for downstream
-> apps, and an admin console at `/console`. Next: the user portal, the transactional outbox, and
-> Phase 2 governance. Full feature catalog and roadmap in [`PLAN.md`](PLAN.md).
+> apps, an admin console at `/console`, and a Spring Modulith transactional outbox feeding signed,
+> retried webhook deliveries. Next: the user portal and Phase 2 governance. Full feature catalog
+> and roadmap in [`PLAN.md`](PLAN.md).
 
 ## Quick start
 
@@ -57,7 +58,13 @@ docker compose up -d
 | `GET /api/admin/policies` | policy (`ADMIN`) | Loaded Casbin model and rules |
 | `POST /api/admin/lifecycle/sync` | policy (`ADMIN`) | Replay the HRIS feed (idempotent) |
 | `POST /api/admin/lifecycle/demo` | policy (`ADMIN`) | Paced joiner → mover → leaver run (`stepDelayMs`, 0–5000) |
-| `GET /console` | browser login | Admin console (Users, Roles & groups, Audit, Policy, Lifecycle demo) |
+| `GET /api/admin/webhooks` | policy (`ADMIN`) | List webhook subscriptions (signing secret never returned) |
+| `POST /api/admin/webhooks` | policy (`ADMIN`) | Subscribe an endpoint; the signing secret is in this response only |
+| `DELETE /api/admin/webhooks/{id}` | policy (`ADMIN`) | Remove a subscription and its delivery log |
+| `POST /api/admin/webhooks/{id}/test` | policy (`ADMIN`) | Queue a `webhook.test` ping |
+| `GET /api/admin/webhooks/{id}/deliveries` | policy (`ADMIN`) | Delivery log (`status`, `attempts`, last HTTP code/error) |
+| `POST /api/admin/webhooks/{id}/deliveries/{deliveryId}/retry` | policy (`ADMIN`) | Re-queue a delivered/failed delivery |
+| `GET /console` | browser login | Admin console (Users, Roles & groups, Audit, Policy, Lifecycle demo, Webhooks) |
 | `GET /logout` | browser login | Sign out |
 | `GET /scim/v2/ServiceProviderConfig` | SCIM token | Advertised SCIM capabilities |
 | `GET /scim/v2/Schemas`, `/ResourceTypes` | SCIM token | Schema and resource-type discovery |
@@ -160,6 +167,47 @@ zt-iam:
 
 Roles referenced here are seeded on boot, and HR-provisioned accounts receive a random secret (no
 human knows it), so activation goes through account recovery.
+
+## Outbound webhooks (transactional outbox)
+
+Every applied lifecycle change (`user.hired`, `user.moved`, `user.terminated`) is delivered to
+subscribed endpoints. Two outboxes make this reliable without a broker:
+
+1. **Event publication (Spring Modulith).** Publishing `UserLifecycleEvent` inside the lifecycle
+   transaction writes an `event_publication` row for the webhook fan-out listener in that same
+   transaction; the row is marked complete once the fan-out transaction commits. A crash in
+   between leaves an outstanding publication to resubmit instead of a silently dropped event.
+2. **Delivery outbox (`webhook_delivery`).** The after-commit listener inserts one `PENDING` row
+   per matching subscription. A background dispatcher (`zt-iam.webhooks.dispatch-interval`, 5s by
+   default) POSTs due rows and records attempts, the last HTTP status/error and the next attempt
+   time. Non-2xx responses, timeouts and connection errors are retried with exponential backoff
+   (`retry-base` × 2ⁿ, capped at `retry-cap`) up to `max-attempts`, then marked `FAILED`; an admin
+   can re-queue a finished delivery with `POST …/deliveries/{deliveryId}/retry`.
+
+```bash
+# Subscribe (events omitted or "*" = every event); copy the secret now, it is never shown again
+curl -u admin:admin123 -H 'Content-Type: application/json' \
+  -d '{"url":"https://siem.example.com/hooks/ztiam","description":"SIEM ingest","events":"user.hired,user.terminated"}' \
+  http://localhost:8080/api/admin/webhooks
+# → 201 {"subscription":{...},"secret":"whsec_…"}
+```
+
+Each delivery is a JSON `POST`:
+
+```json
+{"id":"…","type":"user.moved","occurredAt":"2026-01-01T10:00:00Z",
+ "data":{"username":"priya.sharma","action":"HR_MOVE",
+         "details":{"employeeNumber":"E1001","fromDepartment":"Engineering","toDepartment":"Platform","rolesBefore":["USER","ENGINEERING"],"rolesAfter":["USER","PLATFORM"]}}}
+```
+
+Headers: `X-ZTiam-Event`, `X-ZTiam-Delivery` (delivery id — idempotency key), `X-ZTiam-Timestamp`
+(epoch seconds) and `X-ZTiam-Signature: sha256=<hex HMAC-SHA256(secret, timestamp + "." + raw
+body)>`; reject stale timestamps to block replays. Signing secrets are generated server-side
+(`whsec_…`), stored AES-256-GCM encrypted under `ZT_IAM_WEBHOOKS_ENCRYPTION_KEY`, and never appear
+in list responses or audit details.
+
+The **Webhooks** tab of the console lists subscriptions, creates them (showing the secret once),
+queues test pings and shows the delivery log with a retry action.
 
 ## SCIM 2.0 provisioning (inbound)
 
@@ -330,6 +378,7 @@ API described above, so every action there is policy-checked and audited exactly
 | Audit | Recent events (filter by action, paged), plus "Verify chain" |
 | Policy | The loaded Casbin rules and model text |
 | Lifecycle demo | Runs joiner → mover → leaver with a configurable step delay and shows the timeline |
+| Webhooks | Subscribe an endpoint (secret shown once), send a test ping, inspect deliveries and retry |
 
 Sign out is a plain `GET /logout` link. A non-admin can load the shell, but every API call behind it
 returns `403` from the policy.
@@ -355,6 +404,11 @@ All configuration is env-driven (12-factor). See `.env.example` for the full lis
 | `ZT_IAM_FEDERATION_GROUPS_CLAIM` | `groups` | Claim carrying the IdP's group list |
 | `ZT_IAM_FEDERATION_SYNC_ROLES` | `true` | Recompute federation-owned roles on each login |
 | `ZT_IAM_MFA_ENCRYPTION_KEY` | built-in demo key | Base64 32-byte AES key that protects TOTP secrets |
+| `ZT_IAM_WEBHOOKS_ENCRYPTION_KEY` | built-in demo key | Base64 32-byte AES key that protects webhook signing secrets |
+| `ZT_IAM_WEBHOOKS_DISPATCH_INTERVAL` | `5s` | How often the dispatcher drains due deliveries |
+| `ZT_IAM_WEBHOOKS_MAX_ATTEMPTS` | `5` | Attempts before a delivery is marked `FAILED` |
+| `ZT_IAM_WEBHOOKS_RETRY_BASE` / `_RETRY_CAP` | `10s` / `5m` | Exponential backoff start and ceiling |
+| `ZT_IAM_WEBHOOKS_REQUEST_TIMEOUT` | `5s` | Per-attempt HTTP timeout |
 | `ZT_IAM_MFA_ISSUER` | `Zero-Touch IAM` | Label shown in authenticator apps |
 | `ZT_IAM_MFA_MAX_ATTEMPTS` | `5` | Bad codes before the pending login is discarded |
 | `ZT_IAM_OIDC_ISSUER` | `http://localhost:8080` | Issuer advertised to relying parties |
@@ -375,8 +429,8 @@ scripts/lifecycle-demo.sh   # against a running instance: joiner -> mover -> lea
 ```
 
 Package layout: `com.vivek.ztiam` — `user`, `role`, `group`, `directory`, `audit`, `lifecycle`,
-`scim`, `federation`, `mfa`, `authz`, `security`, `config`, `web` packages. Integration tests
-(`src/test`) exercise the API against H2 in-memory.
+`scim`, `federation`, `mfa`, `webhook`, `crypto`, `authz`, `security`, `config`, `web` packages.
+Integration tests (`src/test`) exercise the API against H2 in-memory.
 
 ## License
 

@@ -36,6 +36,11 @@ public final class AuditActions {
     public static final String MFA_TOTP_FAILED = "MFA_TOTP_FAILED";
     public static final String MFA_RESET = "MFA_RESET";
 
+    public static final String WEBHOOK_CREATE = "WEBHOOK_CREATE";
+    public static final String WEBHOOK_DELETE = "WEBHOOK_DELETE";
+    public static final String WEBHOOK_TEST = "WEBHOOK_TEST";
+    public static final String WEBHOOK_DELIVERY_RETRY = "WEBHOOK_DELIVERY_RETRY";
+
     private AuditActions() {
     }
 }

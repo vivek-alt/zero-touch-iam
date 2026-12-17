@@ -95,3 +95,13 @@ zt-iam:
       - PLATFORM
     default:
       - USER
+  # Outbound webhooks: lifecycle events fan out into PENDING deliveries in the same transaction;
+  # a background dispatcher signs (HMAC-SHA256) and POSTs them with exponential-backoff retries.
+  webhooks:
+    encryption-key: ${ZT_IAM_WEBHOOKS_ENCRYPTION_KEY:}
+    dispatch-interval: ${ZT_IAM_WEBHOOKS_DISPATCH_INTERVAL:5s}
+    request-timeout: ${ZT_IAM_WEBHOOKS_REQUEST_TIMEOUT:5s}
+    max-attempts: ${ZT_IAM_WEBHOOKS_MAX_ATTEMPTS:5}
+    retry-base: ${ZT_IAM_WEBHOOKS_RETRY_BASE:10s}
+    retry-cap: ${ZT_IAM_WEBHOOKS_RETRY_CAP:5m}
+    scheduling-enabled: ${ZT_IAM_WEBHOOKS_SCHEDULING_ENABLED:true}

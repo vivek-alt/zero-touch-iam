@@ -28,6 +28,7 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-validation")
 	implementation("org.springframework.boot:spring-boot-starter-webmvc")
 	implementation("org.casbin:jcasbin:1.99.0")
+	implementation("org.springframework.modulith:spring-modulith-starter-jpa:2.2.0")
 	implementation("org.flywaydb:flyway-database-postgresql")
 	implementation("org.bouncycastle:bcprov-jdk18on:1.80")
 	runtimeOnly("com.h2database:h2")
