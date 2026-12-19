@@ -7,12 +7,13 @@ automatically from events (HR hire/fire, role change, SSO login) — no manual a
 Shipped as a downloadable OCI image that runs with one command and **auto-initializes a working
 baseline on first boot** (bootstrap admin, default policies, working SSO).
 
-> **Status:** Phase 1 — directory (users, roles, groups), a jCasbin authorization policy, a
-> tamper-evident audit trail, an HRIS joiner-mover-leaver engine with a scripted demo, inbound
+> **Status:** Phase 1 complete — directory (users, roles, groups), a jCasbin authorization policy,
+> a tamper-evident audit trail, an HRIS joiner-mover-leaver engine with a scripted demo, inbound
 > SCIM 2.0, OIDC login with JIT provisioning, TOTP second factor, an OIDC provider for downstream
-> apps, an admin console at `/console`, and a Spring Modulith transactional outbox feeding signed,
-> retried webhook deliveries. Next: the user portal and Phase 2 governance. Full feature catalog
-> and roadmap in [`PLAN.md`](PLAN.md).
+> apps, a Spring Modulith transactional outbox feeding signed, retried webhook deliveries, an admin
+> console at `/console`, and a self-service user portal at `/portal`. Next: Phase 2 governance
+> (access requests and approvals, certifications, SoD). Full feature catalog and roadmap in
+> [`PLAN.md`](PLAN.md).
 
 ## Quick start
 
@@ -39,8 +40,17 @@ docker compose up -d
 |---|---|---|
 | `GET /actuator/health` | none | Liveness + readiness |
 | `GET /actuator/metrics` | any user | Micrometer metrics |
-| `GET /login` | none | Form login |
+| `GET /login` | none | Sign-in page (renders signed-out, bad-credentials and MFA-lockout states) |
+| `GET /` | browser login | Redirects to `/portal` |
+| `GET /portal` | browser login | Self-service portal (profile, password, MFA, session, activity) |
+| `GET /console` | browser login | Admin console (Users, Roles & groups, Audit, Policy, Lifecycle demo, Webhooks) |
+| `GET /logout` | browser login | Sign out |
 | `GET /api/me` | any user | Current user + granted authorities |
+| `GET /api/me/profile` | any user | Own profile (contact fields, department, roles, enabled state) |
+| `PATCH /api/me/profile` | any user | Edit own display name and email (other fields ignored) |
+| `POST /api/me/password` | any user | Change own password: current password required, min 12 chars |
+| `GET /api/me/activity` | any user | Audit events where the caller is actor or target (`limit`) |
+| `GET /api/me/session` | any user | Current session fingerprint, timestamps and authorities |
 | `GET /api/admin/users` | `ADMIN` | List users (`page`, `size`, `q`) |
 | `GET /api/admin/users/{id}` | `ADMIN` | Get user |
 | `POST /api/admin/users` | `ADMIN` | Create user (default role `USER`) |
@@ -64,8 +74,6 @@ docker compose up -d
 | `POST /api/admin/webhooks/{id}/test` | policy (`ADMIN`) | Queue a `webhook.test` ping |
 | `GET /api/admin/webhooks/{id}/deliveries` | policy (`ADMIN`) | Delivery log (`status`, `attempts`, last HTTP code/error) |
 | `POST /api/admin/webhooks/{id}/deliveries/{deliveryId}/retry` | policy (`ADMIN`) | Re-queue a delivered/failed delivery |
-| `GET /console` | browser login | Admin console (Users, Roles & groups, Audit, Policy, Lifecycle demo, Webhooks) |
-| `GET /logout` | browser login | Sign out |
 | `GET /scim/v2/ServiceProviderConfig` | SCIM token | Advertised SCIM capabilities |
 | `GET /scim/v2/Schemas`, `/ResourceTypes` | SCIM token | Schema and resource-type discovery |
 | `GET/POST /scim/v2/Users` | SCIM token | List (`filter`, `startIndex`, `count`) or create users |
@@ -106,8 +114,7 @@ matchers in code. Every `/api/**` request becomes a `(subject, path, method)` qu
 
 ```
 # policy/policy.csv
-p, AUTHENTICATED, ^/api/me$, GET
-p, AUTHENTICATED, ^/api/me/mfa(/.*)?$, *
+p, AUTHENTICATED, ^/api/me(/.*)?$, *
 p, ADMIN, ^/api/admin(/.*)?$, *
 p, ADMIN, ^/api/audit(/.*)?$, *
 ```
@@ -365,9 +372,30 @@ Keys, clients and authorizations are in memory in this phase: fine for a single 
 seam where a JDBC-backed `OAuth2AuthorizationService` will attach when multi-instance deployments
 matter.
 
+## User portal (self-service)
+
+After sign-in every user lands on `/portal` — the same server-rendered static-page model as the
+console, driven entirely by the `/api/me/**` endpoints (any role: the policy grants them to the
+implicit `AUTHENTICATED` subject). Administrators get an **Admin console** link in the header that
+leads to `/console`.
+
+| Card | What it does |
+|---|---|
+| Profile | Shows username, employee number, department, roles and enabled state; lets the user edit their own display name and email (`PATCH /api/me/profile`, audit `PROFILE_UPDATE`). Roles, department, employee number and enabled state are ignored if sent. |
+| Password | Changes the account password (`POST /api/me/password`): the current password is verified first, the new one needs 12+ characters and must differ, stored with Argon2id, audited `PASSWORD_CHANGE` |
+| Second factor (TOTP) | Enrol an authenticator app (setup key + `otpauth://` URI shown in the page, confirm with a code), or disable the factor with a current code; reuses the MFA endpoints below |
+| Current session | Session fingerprint (SHA-256 prefix of the session id, never the raw id), sign-in time, last activity and current authorities from `GET /api/me/session`. Sessions are still per-node HTTP sessions; listing or revoking sessions on other devices arrives with the shared session store |
+| My recent activity | `GET /api/me/activity`: audit events where the caller is the actor or the user targeted by an admin/lifecycle change — never other users' events |
+
+The sign-in page at `/login` is application-rendered (`web/LoginController`) rather than the
+framework-generated one, so every query state works: `/login?logout` (signed out),
+`/login?error` (bad credentials) and `/login?mfa=locked` (too many bad TOTP codes). It also lists
+configured OIDC providers as sign-in links. (Spring Security 7 matches its generated login page on
+the exact URL including the query string, so those states would otherwise return 404.)
+
 ## Admin console
 
-Open `http://localhost:8080` after sign-in and you land on `/console` — a server-rendered console
+Admins open `/console` (linked from the portal header) — a server-rendered console
 (static HTML/CSS/JS served by the app, no Node build step in the image) that drives the same REST
 API described above, so every action there is policy-checked and audited exactly like a script.
 

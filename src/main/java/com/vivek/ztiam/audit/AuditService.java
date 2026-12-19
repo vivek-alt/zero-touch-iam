@@ -1,8 +1,10 @@
 package com.vivek.ztiam.audit;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -113,6 +115,16 @@ public class AuditService {
     @Transactional(readOnly = true)
     public long count() {
         return repository.count();
+    }
+
+    /**
+     * Most recent events involving the caller (as actor or as the targeted user), newest first.
+     * Callers must pass the authenticated username, never one from the request body.
+     */
+    @Transactional(readOnly = true)
+    public List<AuditEventView> ownActivity(String username, int limit) {
+        Pageable pageable = PageRequest.of(0, Math.clamp(limit, 1, 100));
+        return repository.findOwn(username, pageable).stream().map(AuditEventView::from).toList();
     }
 
     private static String currentActor() {

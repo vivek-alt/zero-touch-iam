@@ -7,6 +7,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
 
 /**
  * Append-only repository: only save and read operations are exposed (no delete/update API).
@@ -37,4 +38,16 @@ public interface AuditRepository extends Repository<AuditEvent, UUID> {
     Page<AuditEvent> findAllByOrderBySeqDesc(Pageable pageable);
 
     Page<AuditEvent> findByActionOrderBySeqDesc(String action, Pageable pageable);
+
+    /**
+     * Events the subject is entitled to see about themselves: what they did and what was done to
+     * their account (admin edits, resets, lifecycle changes).
+     */
+    @Query("""
+            SELECT event FROM AuditEvent event
+            WHERE event.actor = :username
+               OR (event.targetType = 'user' AND event.targetId = :username)
+            ORDER BY event.seq DESC
+            """)
+    List<AuditEvent> findOwn(@Param("username") String username, Pageable pageable);
 }

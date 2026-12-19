@@ -13,6 +13,8 @@ public final class AuditActions {
     public static final String USER_ENABLE = "USER_ENABLE";
     public static final String USER_DELETE = "USER_DELETE";
     public static final String USER_ROLES_UPDATE = "USER_ROLES_UPDATE";
+    public static final String PROFILE_UPDATE = "PROFILE_UPDATE";
+    public static final String PASSWORD_CHANGE = "PASSWORD_CHANGE";
 
     public static final String ROLE_CREATE = "ROLE_CREATE";
 

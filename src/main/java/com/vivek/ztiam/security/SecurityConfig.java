@@ -86,8 +86,10 @@ public class SecurityConfig {
                         // Every API request is a policy question (jCasbin), not a role matcher.
                         .requestMatchers("/api/**").access(casbinAuthorizationManager)
                         .anyRequest().authenticated())
-                // Password success either completes the login or parks it for the TOTP step.
-                .formLogin(form -> form.successHandler(mfaSuccessHandler))
+                // Password success either completes the login or parks it for the TOTP step. The
+                // custom login page replaces the generated one so /login?logout, /login?error and
+                // /login?mfa=locked render (the generated page only matches its exact URL).
+                .formLogin(form -> form.loginPage("/login").successHandler(mfaSuccessHandler))
                 .httpBasic(Customizer.withDefaults())
                 // API clients authenticate with Basic / OIDC bearer tokens rather than session
                 // cookies, so CSRF tokens would only break them. Browser flows keep CSRF protection.

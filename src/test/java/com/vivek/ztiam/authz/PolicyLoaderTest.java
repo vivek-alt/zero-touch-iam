@@ -37,9 +37,12 @@ class PolicyLoaderTest {
     }
 
     @Test
-    void methodMustMatchUnlessThePolicyUsesAStar() {
-        assertThat(enforcer.enforce("AUTHENTICATED", "/api/me", "POST")).isFalse();
-        assertThat(enforcer.enforce("AUTHENTICATED", "/api/me/mfa", "POST")).isTrue();
+    void selfServicePathsAllowEveryMethodWhileOtherPathsStayDenied() {
+        assertThat(enforcer.enforce("AUTHENTICATED", "/api/me/profile", "PATCH")).isTrue();
+        assertThat(enforcer.enforce("AUTHENTICATED", "/api/me/password", "POST")).isTrue();
+        assertThat(enforcer.enforce("AUTHENTICATED", "/api/me/activity", "GET")).isTrue();
+        assertThat(enforcer.enforce("AUTHENTICATED", "/api/admin/users", "GET")).isFalse();
+        assertThat(enforcer.enforce("AUTHENTICATED", "/api/audit", "GET")).isFalse();
     }
 
     @Test

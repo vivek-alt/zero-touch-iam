@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zero-Touch IAM · My account</title>
+  <link rel="stylesheet" href="/console/styles.css">
+  <link rel="stylesheet" href="/portal/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">Zero-Touch <span>IAM</span></div>
+  <nav class="tabs" aria-label="Sections">
+    <span class="tab active">My account</span>
+  </nav>
+  <div class="who">
+    <a id="console-link" class="btn ghost small hidden" href="/console">Admin console</a>
+    <span id="me" class="me">…</span>
+    <a class="btn ghost" href="/logout">Sign out</a>
+  </div>
+</header>
+
+<main>
+  <div class="panel-head">
+    <h1>My account</h1>
+    <div class="actions">
+      <span id="profile-status" class="badge neutral"></span>
+    </div>
+  </div>
+
+  <div class="portal-grid">
+    <!-- Profile -->
+    <section class="card">
+      <div class="card-head"><h2>Profile</h2></div>
+      <dl class="facts">
+        <dt>Username</dt><dd id="profile-username">…</dd>
+        <dt>Employee number</dt><dd id="profile-employee">—</dd>
+        <dt>Department</dt><dd id="profile-department">—</dd>
+        <dt>Roles</dt><dd id="profile-roles"></dd>
+      </dl>
+      <form id="profile-form" class="form-grid">
+        <label class="wide">Email
+          <input name="email" type="email" required maxlength="255" autocomplete="email">
+        </label>
+        <label class="wide">Display name
+          <input name="displayName" maxlength="255" autocomplete="name">
+        </label>
+        <div class="wide actions">
+          <button class="btn primary" type="submit">Save profile</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Password -->
+    <section class="card">
+      <div class="card-head"><h2>Password</h2></div>
+      <p>Changing your password signs in with the new secret next time; at least 12 characters.</p>
+      <form id="password-form" class="form-grid">
+        <label class="wide">Current password
+          <input name="currentPassword" type="password" required autocomplete="current-password">
+        </label>
+        <label class="wide">New password
+          <input name="newPassword" type="password" required minlength="12" maxlength="128" autocomplete="new-password">
+        </label>
+        <label class="wide">Confirm new password
+          <input name="confirmPassword" type="password" required minlength="12" maxlength="128" autocomplete="new-password">
+        </label>
+        <div class="wide actions">
+          <button class="btn primary" type="submit">Change password</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Second factor -->
+    <section class="card">
+      <div class="card-head">
+        <h2>Second factor (TOTP)</h2>
+        <span id="mfa-badge" class="badge neutral">…</span>
+      </div>
+      <p id="mfa-help">An authenticator app code is required at sign-in once enrolled.</p>
+
+      <div id="mfa-enrol" class="hidden">
+        <button id="mfa-start" class="btn primary" type="button">Set up authenticator</button>
+        <div id="mfa-setup" class="hidden">
+          <p>Add this account to your authenticator app using the setup key, then confirm with the code it shows.</p>
+          <div class="secret-box">Setup key: <code id="mfa-secret"></code></div>
+          <div class="sub muted">otpauth URI: <code id="mfa-uri" class="wrap"></code></div>
+          <form id="mfa-confirm-form" class="inline-form">
+            <label>Code
+              <input name="code" inputmode="numeric" pattern="[0-9]{6,8}" maxlength="8" required>
+            </label>
+            <button class="btn primary" type="submit">Confirm and enable</button>
+          </form>
+        </div>
+      </div>
+
+      <form id="mfa-remove-form" class="inline-form hidden">
+        <label>Code from your authenticator
+          <input name="code" inputmode="numeric" pattern="[0-9]{6,8}" maxlength="8" required>
+        </label>
+        <button class="btn danger" type="submit">Disable second factor</button>
+      </form>
+    </section>
+
+    <!-- Current session -->
+    <section class="card">
+      <div class="card-head"><h2>Current session</h2></div>
+      <dl class="facts">
+        <dt>Session</dt><dd><code id="session-id">…</code></dd>
+        <dt>Signed in</dt><dd id="session-created">—</dd>
+        <dt>Last activity</dt><dd id="session-last">—</dd>
+        <dt>Authorities</dt><dd id="session-authorities"></dd>
+      </dl>
+      <p class="sub muted">This browser session only. Listing and revoking sessions on other devices
+        arrives with the shared session store.</p>
+    </section>
+  </div>
+
+  <!-- Activity -->
+  <section class="card activity-card">
+    <div class="card-head">
+      <h2>My recent activity</h2>
+      <div class="actions">
+        <button id="activity-refresh" class="btn ghost small">Refresh</button>
+      </div>
+    </div>
+    <p class="sub muted">Audit events where you are the actor or the target of the change.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Outcome</th></tr></thead>
+        <tbody id="activity-body"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+<script src="/portal/app.js"></script>
+</body>
+</html>

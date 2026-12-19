@@ -103,7 +103,7 @@ class PolicyApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.model", containsString("[matchers]")))
                 .andExpect(jsonPath("$.policies[*].subject", hasItem("ADMIN")))
-                .andExpect(jsonPath("$.policies[?(@.subject == 'AUTHENTICATED')].path", hasItem("^/api/me$")));
+                .andExpect(jsonPath("$.policies[?(@.subject == 'AUTHENTICATED')].path", hasItem("^/api/me(/.*)?$")));
     }
 
     private void createUser(String username, String email, List<String> roles) {

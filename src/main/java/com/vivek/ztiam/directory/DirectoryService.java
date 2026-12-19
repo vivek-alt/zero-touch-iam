@@ -73,6 +73,74 @@ public class DirectoryService {
         return toView(requireUser(id));
     }
 
+    @Transactional(readOnly = true)
+    public UserView getUserByUsername(String username) {
+        return toView(requireUserByUsername(username));
+    }
+
+    /**
+     * Self-service profile edit: only the account's own display name and email can change here.
+     * Duplicate emails are rejected like an admin edit; every change is audited with the user as
+     * the actor and target.
+     */
+    @Transactional
+    public UserView updateOwnProfile(String username, SelfProfileRequest request) {
+        User user = requireUserByUsername(username);
+        Map<String, Object> changes = new LinkedHashMap<>();
+
+        if (request.email() != null) {
+            String email = request.email().trim().toLowerCase(Locale.ROOT);
+            if (email.isEmpty()) {
+                throw new InvalidRequestException("Invalid email", "email must not be blank.");
+            }
+            if (!email.equalsIgnoreCase(user.getEmail())) {
+                if (users.existsByEmailIgnoreCase(email)) {
+                    throw new ConflictException("Email already exists",
+                            "A user with email '" + email + "' already exists.");
+                }
+                user.setEmail(email);
+                changes.put("email", email);
+            }
+        }
+        if (request.displayName() != null) {
+            String displayName = blankToNull(request.displayName());
+            if (!Objects.equals(displayName, user.getDisplayName())) {
+                user.setDisplayName(displayName);
+                changes.put("displayName", displayName == null ? "" : displayName);
+            }
+        }
+        if (!changes.isEmpty()) {
+            audit.append(AuditActions.PROFILE_UPDATE, "user", user.getUsername(),
+                    Map.of("changed", changes.keySet()));
+        }
+        return toView(users.save(user));
+    }
+
+    /**
+     * Self-service password change. The current password is verified against the stored hash and
+     * reusing it is refused; the new hash uses the configured encoder (Argon2id).
+     */
+    @Transactional
+    public void changeOwnPassword(String username, ChangePasswordRequest request) {
+        User user = requireUserByUsername(username);
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw new InvalidRequestException("Invalid current password", "The current password does not match.");
+        }
+        if (request.currentPassword().equals(request.newPassword())) {
+            throw new InvalidRequestException("Password unchanged",
+                    "The new password must differ from the current password.");
+        }
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        users.save(user);
+        audit.append(AuditActions.PASSWORD_CHANGE, "user", user.getUsername(), Map.of());
+    }
+
+    private User requireUserByUsername(String username) {
+        return users.findByUsername(username)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found",
+                        "No user named '" + username + "' exists."));
+    }
+
     /**
      * Every user as a view, ordered by username. Used by the SCIM server, which filters in memory
      * because SCIM filters are arbitrary attribute expressions rather than fixed query methods.

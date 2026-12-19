@@ -42,10 +42,10 @@ class ConsoleApiTest {
     private DirectoryService directory;
 
     @Test
-    void rootLandsOnTheConsole() throws Exception {
+    void rootLandsOnThePortal() throws Exception {
         mockMvc.perform(get("/"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/console"));
+                .andExpect(redirectedUrl("/portal"));
     }
 
     @Test

@@ -23,11 +23,6 @@ public class ConsoleController {
         this.index = index;
     }
 
-    @GetMapping("/")
-    public String root() {
-        return "redirect:/console";
-    }
-
     @GetMapping({"/console", "/console/"})
     public ResponseEntity<String> console() throws IOException {
         return ResponseEntity.ok()
